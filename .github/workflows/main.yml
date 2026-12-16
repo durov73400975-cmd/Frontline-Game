@@ -1,4 +1,4 @@
-name: Build Liniya Fronta EXE
+name: Build Liniya Fronta (PC + Android)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
     branches: [ main ]
 
 jobs:
-  build:
+  build-windows:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -97,12 +97,88 @@ jobs:
       - name: Zip win-unpacked folder
         shell: pwsh
         run: |
-          Compress-Archive -Path "dist\win-unpacked\*" -DestinationPath "dist\Liniya-Fronta-Ready.zip" -Force
+          Compress-Archive -Path "dist\win-unpacked\*" -DestinationPath "dist\Liniya-Fronta-Windows.zip" -Force
 
-      - name: Upload ready folder artifact
+      - name: Upload Windows artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Liniya-Fronta-Ready-Folder
-          path: dist\Liniya-Fronta-Ready.zip
+          name: Liniya-Fronta-Windows-PC
+          path: dist\Liniya-Fronta-Windows.zip
           if-no-files-found: warn
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        
+       - name: Prepare web game and Capacitor project
+        shell: bash
+        run: |
+          mkdir -p www
+          if [ -f "index.html" ]; then
+            cp index.html www/index.html
+          else
+            HTML_FILE=$(find . -maxdepth 3 -name "*.html" ! -path "./node_modules/*" | head -n 1)
+            if [ -n "$HTML_FILE" ]; then
+              cp "$HTML_FILE" www/index.html
+            else
+              echo "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Линия фронта</title></head><body style='background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;'><h2>Файл игры (.html) не найден</h2></body></html>" > www/index.html
+            fi
+          fi
+
+          cat << 'EOF' > package.json
+          {
+            "name": "liniya-fronta-android",
+            "version": "1.0.0",
+            "dependencies": {
+              "@capacitor/core": "^6.1.2",
+              "@capacitor/android": "^6.1.2"
+            },
+            "devDependencies": {
+              "@capacitor/cli": "^6.1.2"
+            }
+          }
+          EOF
+
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.liniyafronta.game",
+            "appName": "Линия фронта",
+            "webDir": "www"
+          }
+          EOF
+
+          npm install
+          npx cap add android
+          npx cap copy android
+
+      - name: Build Android APK
+        shell: bash
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload Android APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Liniya-Fronta-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn 
