@@ -1,0 +1,92 @@
+name: Build Frontline EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Create Electron wrapper if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "package.json")) {
+            @'
+          {
+            "name": "frontline-game",
+            "version": "1.0.0",
+            "main": "main.js",
+            "scripts": {
+              "dist": "electron-builder --win portable"
+            },
+            "build": {
+              "appId": "com.frontline.game",
+              "productName": "Frontline",
+              "win": {
+                "target": "portable"
+              },
+              "files": [
+                "index.html",
+                "main.js",
+                "**/*"
+              ]
+            },
+            "devDependencies": {
+              "electron": "^33.0.0",
+              "electron-builder": "^25.1.8"
+            }
+          }
+          '@ | Set-Content -Path "package.json" -Encoding UTF8
+          }
+
+          if (-not (Test-Path "main.js")) {
+            @'
+          const { app, BrowserWindow } = require('electron');
+          const path = require('path');
+
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1280,
+              height: 800,
+              webPreferences: {
+                contextIsolation: true
+              }
+            });
+
+            win.loadFile(path.join(__dirname, 'index.html'));
+          }
+
+          app.whenReady().then(() => {
+            createWindow();
+            app.on('activate', () => {
+              if (BrowserWindow.getAllWindows().length === 0) createWindow();
+            });
+          });
+
+          app.on('window-all-closed', () => {
+            if (process.platform !== 'darwin') app.quit();
+          });
+          '@ | Set-Content -Path "main.js" -Encoding UTF8
+          }
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build EXE
+        run: npm run dist
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Frontline-Windows-EXE
+          path: dist/*.exe
