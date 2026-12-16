@@ -126,7 +126,6 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        
        - name: Prepare web game and Capacitor project
         shell: bash
         run: |
