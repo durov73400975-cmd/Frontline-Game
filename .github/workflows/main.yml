@@ -38,13 +38,13 @@ jobs:
             "version": "1.0.0",
             "main": "main.js",
             "scripts": {
-              "dist": "electron-builder --win portable --x64"
+              "dist": "electron-builder --win dir --x64"
             },
             "build": {
               "appId": "com.liniyafronta.game",
               "productName": "Линия фронта",
               "win": {
-                "target": "portable"
+                "target": "dir"
               },
               "files": [
                 "**/*",
@@ -91,15 +91,18 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build EXE
+      - name: Build unpacked directory
         run: npm run dist
 
-      - name: Upload EXE artifact
+      - name: Zip win-unpacked folder
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\win-unpacked\*" -DestinationPath "dist\Liniya-Fronta-Ready.zip" -Force
+
+      - name: Upload ready folder artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Liniya-Fronta-Windows-EXE
-          path: |
-            dist/*.exe
-            dist/**/*.exe
+          name: Liniya-Fronta-Ready-Folder
+          path: dist\Liniya-Fronta-Ready.zip
           if-no-files-found: warn
