@@ -17,10 +17,14 @@ public:
 
     void Respawn(const lf::world::Terrain& terrain);
     void Update(float dt, const lf::world::Terrain& terrain, float sensitivity);
+    void ApplyRecoil(float pitchKick, float yawKick);
 
     const Camera3D& GetCamera() const { return camera_; }
     Vector3 GetPosition() const { return feetPos_; }
+    Vector3 GetEyePosition() const { return eyePos_; }
+    Vector3 GetAimDirection() const { return lookDir_; }
     float GetYaw() const { return yaw_; }
+    float GetPitch() const { return pitch_; }
     float GetHealth() const { return health_; }
     float GetMaxHealth() const { return maxHealth_; }
     float GetStamina() const { return stamina_; }
@@ -35,6 +39,8 @@ public:
 
 private:
     Vector3 feetPos_{0.0f, 0.0f, 16.0f};
+    Vector3 eyePos_{0.0f, 1.75f, 16.0f};
+    Vector3 lookDir_{0.0f, 0.0f, -1.0f};
     float verticalVel_ = 0.0f;
     float airbornePeakY_ = 0.0f;
     bool grounded_ = true;

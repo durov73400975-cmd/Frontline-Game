@@ -12,7 +12,7 @@ Player::Player() {
 }
 
 void Player::Respawn(const lf::world::Terrain& terrain) {
-    feetPos_ = {0.0f, terrain.GetHeightAt(0.0f, 16.0f), 16.0f};
+    feetPos_ = {0.0f, terrain.GetHeightAt(0.0f, 12.0f), 12.0f};
     verticalVel_ = 0.0f;
     airbornePeakY_ = feetPos_.y;
     grounded_ = true;
@@ -23,6 +23,11 @@ void Player::Respawn(const lf::world::Terrain& terrain) {
     pitch_ = 0.0f;
     currentEyeHeight_ = 1.75f;
     damageFlash_ = 0.0f;
+}
+
+void Player::ApplyRecoil(float pitchKick, float yawKick) {
+    pitch_ = std::clamp(pitch_ + pitchKick, -1.45f, 1.45f);
+    yaw_ += yawKick;
 }
 
 void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivity) {
@@ -55,15 +60,12 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
 
     pitch_ = std::clamp(pitch_, -1.45f, 1.45f);
 
-    // Перемикання виду 1-ша / 3-тя особа
     if (IsKeyPressed(KEY_V)) {
         thirdPerson_ = !thirdPerson_;
     }
 
-    // Прицілювання (ADS): ПКМ або Q
     aiming_ = !IsDead() && (IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsKeyDown(KEY_Q));
 
-    // Стійка: C — присісти, Z — лягти
     if (!IsDead()) {
         if (IsKeyPressed(KEY_C)) {
             stance_ = (stance_ == Stance::Crouching) ? Stance::Standing : Stance::Crouching;
@@ -73,7 +75,6 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         }
     }
 
-    // Ввід руху
     float moveForward = 0.0f;
     float moveRight = 0.0f;
     if (!IsDead()) {
@@ -90,7 +91,6 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         moveRight /= inputLen;
     }
 
-    // Спринт і стаміна
     bool wantsSprint = IsKeyDown(KEY_LEFT_SHIFT) && isMoving && !aiming_ && stance_ == Stance::Standing;
     if (wantsSprint && stamina_ > 1.0f) {
         sprinting_ = true;
@@ -118,10 +118,8 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
     else if (stance_ == Stance::Prone) targetEyeH = 0.45f;
     currentEyeHeight_ += (targetEyeH - currentEyeHeight_) * std::min(1.0f, dt * 10.0f);
 
-    // Горизонтальні колізії зі стінами/ящиками/деревами
     terrain.ResolveHorizontalCollision(feetPos_, 0.45f, currentEyeHeight_ + 0.15f);
 
-    // Стрибок і гравітація
     if (!IsDead() && grounded_ && IsKeyPressed(KEY_SPACE)) {
         if (stance_ == Stance::Prone) {
             stance_ = Stance::Crouching;
@@ -155,49 +153,43 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         verticalVel_ = 0.0f;
         grounded_ = true;
     } else if (feetPos_.y > supportY + 0.16f) {
-        if (grounded_) {
-            airbornePeakY_ = feetPos_.y;
-        }
+        if (grounded_) airbornePeakY_ = feetPos_.y;
         grounded_ = false;
     }
 
-    if (damageFlash_ > 0.0f) {
-        damageFlash_ = std::max(0.0f, damageFlash_ - dt);
-    }
+    damageFlash_ = std::max(0.0f, damageFlash_ - dt);
 
-    // Покачування камери при ходьбі (head-bob)
     float bobOffsetY = 0.0f;
     if (grounded_ && isMoving && !IsDead()) {
         bobTimer_ += dt * (sprinting_ ? 13.0f : 8.5f);
         bobOffsetY = std::sin(bobTimer_) * (sprinting_ ? 0.065f : 0.032f);
     }
 
-    // Плавний зум FOV при ADS
     float targetFov = aiming_ ? 42.0f : (sprinting_ ? 76.0f : 70.0f);
     currentFov_ += (targetFov - currentFov_) * std::min(1.0f, dt * 12.0f);
     camera_.fovy = currentFov_;
 
-    Vector3 lookDir = {
+    lookDir_ = {
         std::sin(yaw_) * std::cos(pitch_),
         std::sin(pitch_),
         -std::cos(yaw_) * std::cos(pitch_)
     };
 
-    Vector3 eyePos = { feetPos_.x, feetPos_.y + currentEyeHeight_ + bobOffsetY, feetPos_.z };
+    eyePos_ = { feetPos_.x, feetPos_.y + currentEyeHeight_ + bobOffsetY, feetPos_.z };
 
     if (thirdPerson_) {
         Vector3 camPos = {
-            eyePos.x - lookDir.x * 4.2f + right.x * 0.65f,
-            eyePos.y - lookDir.y * 4.2f + 0.75f,
-            eyePos.z - lookDir.z * 4.2f + right.z * 0.65f
+            eyePos_.x - lookDir_.x * 4.2f + right.x * 0.65f,
+            eyePos_.y - lookDir_.y * 4.2f + 0.75f,
+            eyePos_.z - lookDir_.z * 4.2f + right.z * 0.65f
         };
         float camGround = terrain.GetHeightAt(camPos.x, camPos.z);
         if (camPos.y < camGround + 0.45f) camPos.y = camGround + 0.45f;
         camera_.position = camPos;
-        camera_.target = { eyePos.x + lookDir.x * 12.0f, eyePos.y + lookDir.y * 12.0f, eyePos.z + lookDir.z * 12.0f };
+        camera_.target = { eyePos_.x + lookDir_.x * 12.0f, eyePos_.y + lookDir_.y * 12.0f, eyePos_.z + lookDir_.z * 12.0f };
     } else {
-        camera_.position = eyePos;
-        camera_.target = { eyePos.x + lookDir.x, eyePos.y + lookDir.y, eyePos.z + lookDir.z };
+        camera_.position = eyePos_;
+        camera_.target = { eyePos_.x + lookDir_.x, eyePos_.y + lookDir_.y, eyePos_.z + lookDir_.z };
     }
 }
 

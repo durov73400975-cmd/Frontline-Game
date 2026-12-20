@@ -41,6 +41,7 @@ set(GAME_SOURCES
     src/world/terrain.cpp
     src/render/renderer.cpp
     src/gameplay/player.cpp
+    src/gameplay/weapons.cpp
     src/ui/hud.cpp
 )
 
