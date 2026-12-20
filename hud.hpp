@@ -1,10 +1,10 @@
 #pragma once
 
-#include "gameplay/bots.hpp"
-#include "gameplay/player.hpp"
-#include "gameplay/vehicles.hpp"
-#include "gameplay/weapons.hpp"
-#include "world/terrain.hpp"
+#include "bots.hpp"
+#include "player.hpp"
+#include "vehicles.hpp"
+#include "weapons.hpp"
+#include "terrain.hpp"
 
 namespace lf::ui {
 

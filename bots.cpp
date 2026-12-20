@@ -1,4 +1,4 @@
-#include "gameplay/bots.hpp"
+#include "bots.hpp"
 
 #include <algorithm>
 #include <cmath>

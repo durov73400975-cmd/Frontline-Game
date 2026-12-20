@@ -1,10 +1,10 @@
 #pragma once
 
-#include "core/config.hpp"
-#include "core/profile.hpp"
-#include "gameplay/bots.hpp"
-#include "net/network.hpp"
-#include "world/terrain.hpp"
+#include "config.hpp"
+#include "profile.hpp"
+#include "bots.hpp"
+#include "network.hpp"
+#include "terrain.hpp"
 
 namespace lf::ui {
 

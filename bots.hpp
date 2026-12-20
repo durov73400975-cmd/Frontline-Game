@@ -3,9 +3,9 @@
 #include <string>
 #include <vector>
 
-#include "gameplay/player.hpp"
+#include "player.hpp"
 #include "raylib.h"
-#include "world/terrain.hpp"
+#include "terrain.hpp"
 
 namespace lf::gameplay {
 

@@ -1,4 +1,4 @@
-#include "ui/hud.hpp"
+#include "hud.hpp"
 
 #include <cmath>
 

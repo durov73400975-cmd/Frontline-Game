@@ -3,10 +3,10 @@
 #include <string>
 #include <vector>
 
-#include "gameplay/bots.hpp"
-#include "gameplay/player.hpp"
+#include "bots.hpp"
+#include "player.hpp"
 #include "raylib.h"
-#include "world/terrain.hpp"
+#include "terrain.hpp"
 
 namespace lf::gameplay {
 

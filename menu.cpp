@@ -1,4 +1,4 @@
-#include "ui/menu.hpp"
+#include "menu.hpp"
 
 #include <algorithm>
 

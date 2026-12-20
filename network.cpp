@@ -1,4 +1,4 @@
-#include "net/network.hpp"
+#include "network.hpp"
 
 namespace lf::net {
 

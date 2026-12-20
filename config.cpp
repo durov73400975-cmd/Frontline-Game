@@ -1,4 +1,4 @@
-#include "core/config.hpp"
+#include "config.hpp"
 
 #include <fstream>
 #include <nlohmann/json.hpp>

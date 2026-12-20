@@ -1,4 +1,4 @@
-#include "core/profile.hpp"
+#include "profile.hpp"
 
 #include <fstream>
 #include <nlohmann/json.hpp>

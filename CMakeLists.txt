@@ -32,19 +32,19 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(json)
 
 set(GAME_SOURCES
+    src/audio.cpp
+    src/bots.cpp
+    src/config.cpp
+    src/hud.cpp
     src/main.cpp
-    src/core/config.cpp
-    src/core/audio.cpp
-    src/core/profile.cpp
-    src/world/terrain.cpp
-    src/render/renderer.cpp
-    src/gameplay/player.cpp
-    src/gameplay/bots.cpp
-    src/gameplay/weapons.cpp
-    src/gameplay/vehicles.cpp
-    src/net/network.cpp
-    src/ui/hud.cpp
-    src/ui/menu.cpp
+    src/menu.cpp
+    src/network.cpp
+    src/player.cpp
+    src/profile.cpp
+    src/renderer.cpp
+    src/terrain.cpp
+    src/vehicles.cpp
+    src/weapons.cpp
 )
 
 if(ANDROID)

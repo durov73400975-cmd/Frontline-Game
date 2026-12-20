@@ -2,18 +2,18 @@
 
 #include "raylib.h"
 
-#include "core/audio.hpp"
-#include "core/config.hpp"
-#include "core/profile.hpp"
-#include "gameplay/bots.hpp"
-#include "gameplay/player.hpp"
-#include "gameplay/vehicles.hpp"
-#include "gameplay/weapons.hpp"
-#include "net/network.hpp"
-#include "render/renderer.hpp"
-#include "ui/hud.hpp"
-#include "ui/menu.hpp"
-#include "world/terrain.hpp"
+#include "audio.hpp"
+#include "config.hpp"
+#include "profile.hpp"
+#include "bots.hpp"
+#include "player.hpp"
+#include "vehicles.hpp"
+#include "weapons.hpp"
+#include "network.hpp"
+#include "renderer.hpp"
+#include "hud.hpp"
+#include "menu.hpp"
+#include "terrain.hpp"
 
 int main() {
     auto cfg = lf::core::LoadConfig("config.json");

@@ -1,4 +1,4 @@
-#include "core/audio.hpp"
+#include "audio.hpp"
 
 #include <algorithm>
 #include <cmath>

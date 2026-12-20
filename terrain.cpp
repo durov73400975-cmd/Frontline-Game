@@ -1,4 +1,4 @@
-#include "world/terrain.hpp"
+#include "terrain.hpp"
 
 #include <algorithm>
 #include <cmath>

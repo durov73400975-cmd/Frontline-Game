@@ -1,4 +1,4 @@
-#include "gameplay/weapons.hpp"
+#include "weapons.hpp"
 
 #include <algorithm>
 #include <cmath>

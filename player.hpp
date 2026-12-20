@@ -1,7 +1,7 @@
 #pragma once
 
 #include "raylib.h"
-#include "world/terrain.hpp"
+#include "terrain.hpp"
 
 namespace lf::gameplay {
 
