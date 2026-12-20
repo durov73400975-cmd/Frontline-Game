@@ -47,13 +47,13 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
     if (cursorLocked_ && !IsDead()) {
         Vector2 delta = GetMouseDelta();
         float sensScale = aiming_ ? 0.55f : 1.0f;
-        yaw_ -= delta.x * sensitivity * sensScale;
+        yaw_ += delta.x * sensitivity * sensScale;
         pitch_ -= delta.y * sensitivity * sensScale;
     }
 #else
     if (GetTouchPointCount() > 0 && !IsDead()) {
         Vector2 drag = GetGestureDragVector();
-        yaw_ -= drag.x * 0.018f;
+        yaw_ += drag.x * 0.018f;
         pitch_ -= drag.y * 0.018f;
     }
 #endif
