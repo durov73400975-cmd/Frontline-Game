@@ -9,6 +9,7 @@ namespace lf::render {
 void Renderer::DrawWorld(const lf::world::Terrain& terrain,
                          const lf::gameplay::Player& player,
                          const lf::gameplay::WeaponSystem& weapons,
+                         const lf::gameplay::BotSystem& bots,
                          float /*elapsed*/) {
     BeginMode3D(player.GetCamera());
 
@@ -32,33 +33,62 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
         }
     }
 
-    // 8 тактичних мішеней на полігоні (Голова / Торс / Ноги)
-    for (const auto& t : weapons.GetTargets()) {
-        if (!t.alive) {
-            // Повалена мішень
-            DrawCube({t.pos.x, t.pos.y + 0.15f, t.pos.z - 0.6f}, 0.55f, 0.22f, 1.4f, Color{95, 85, 72, 200});
-            continue;
-        }
-        Color flash = Color{255, 80, 60, 255};
-        Color legCol = (t.hitFlash > 0.0f) ? flash : Color{62, 70, 58, 255};
-        Color torsoCol = (t.hitFlash > 0.0f) ? flash : Color{168, 72, 62, 255};
-        Color headCol = (t.hitFlash > 0.0f) ? YELLOW : Color{215, 185, 148, 255};
-
-        DrawCube({t.pos.x, t.pos.y + 0.36f, t.pos.z}, 0.54f, 0.72f, 0.34f, legCol);
-        DrawCube({t.pos.x, t.pos.y + 1.10f, t.pos.z}, 0.62f, 0.76f, 0.38f, torsoCol);
-        DrawCube({t.pos.x, t.pos.y + 1.68f, t.pos.z}, 0.36f, 0.36f, 0.36f, headCol);
-        DrawCubeWires({t.pos.x, t.pos.y + 1.10f, t.pos.z}, 0.64f, 0.78f, 0.40f, Color{40, 25, 25, 140});
+    // Кільце точки захоплення у режимі 12x12
+    if (bots.GetMode() == lf::gameplay::GameMode::Capture12) {
+        Vector3 cp = bots.GetCapturePoint();
+        float prog = bots.GetCaptureProgress();
+        Color ringColor = (prog > 0.35f) ? Color{70, 175, 255, 190}
+                        : (prog < -0.35f) ? Color{235, 75, 65, 190}
+                        : Color{240, 220, 120, 180};
+        DrawCylinderWires({cp.x, cp.y + 0.35f, cp.z}, bots.GetCaptureRadius(), bots.GetCaptureRadius(), 0.5f, 28, ringColor);
+        DrawCylinder({cp.x, cp.y + 3.2f, cp.z}, 0.10f, 0.10f, 6.4f, 8, LIGHTGRAY);
+        DrawCube({cp.x + 0.8f, cp.y + 5.7f, cp.z}, 1.6f, 0.9f, 0.08f, ringColor);
     }
 
-    // Кулі, трасери та ракети
+    // Мішені (режим TRAIN)
+    if (bots.GetMode() == lf::gameplay::GameMode::Train) {
+        for (const auto& t : weapons.GetTargets()) {
+            if (!t.alive) {
+                DrawCube({t.pos.x, t.pos.y + 0.15f, t.pos.z - 0.6f}, 0.55f, 0.22f, 1.4f, Color{95, 85, 72, 200});
+                continue;
+            }
+            Color flash = Color{255, 80, 60, 255};
+            DrawCube({t.pos.x, t.pos.y + 0.36f, t.pos.z}, 0.54f, 0.72f, 0.34f, (t.hitFlash > 0.0f) ? flash : Color{62, 70, 58, 255});
+            DrawCube({t.pos.x, t.pos.y + 1.10f, t.pos.z}, 0.62f, 0.76f, 0.38f, (t.hitFlash > 0.0f) ? flash : Color{168, 72, 62, 255});
+            DrawCube({t.pos.x, t.pos.y + 1.68f, t.pos.z}, 0.36f, 0.36f, 0.36f, (t.hitFlash > 0.0f) ? YELLOW : Color{215, 185, 148, 255});
+        }
+    }
+
+    // AI боти (союзники та вороги)
+    for (const auto& b : bots.GetBots()) {
+        if (!b.alive) continue;
+        bool isAlly = (b.team == lf::gameplay::Team::Ally);
+        Color flash = Color{255, 220, 80, 255};
+        Color legCol = (b.hitFlash > 0.0f) ? flash : (isAlly ? Color{48, 78, 62, 255} : Color{72, 56, 52, 255});
+        Color torsoCol = (b.hitFlash > 0.0f) ? flash : (isAlly ? Color{56, 128, 178, 255} : Color{178, 68, 56, 255});
+        Color helmetCol = isAlly ? Color{85, 155, 205, 255} : Color{110, 48, 44, 255};
+
+        DrawCube({b.pos.x, b.pos.y + 0.36f, b.pos.z}, 0.54f, 0.72f, 0.34f, legCol);
+        DrawCube({b.pos.x, b.pos.y + 1.10f, b.pos.z}, 0.62f, 0.76f, 0.38f, torsoCol);
+        DrawCube({b.pos.x, b.pos.y + 1.68f, b.pos.z}, 0.36f, 0.36f, 0.36f, Color{208, 176, 142, 255});
+        DrawCube({b.pos.x, b.pos.y + 1.84f, b.pos.z}, 0.40f, 0.14f, 0.40f, helmetCol);
+    }
+
+    // Кулі гравця
     for (const auto& p : weapons.GetProjectiles()) {
         if (p.explosive) {
             DrawSphere(p.pos, 0.18f, Color{255, 145, 40, 255});
             DrawLine3D(p.prevPos, p.pos, Color{255, 220, 120, 255});
         } else {
-            DrawLine3D(p.prevPos, p.pos, Color{255, 232, 130, 255});
+            DrawLine3D(p.prevPos, p.pos, Color{255, 235, 130, 255});
             DrawSphere(p.pos, 0.045f, Color{255, 240, 180, 255});
         }
+    }
+
+    // Кулі ботів
+    for (const auto& bb : bots.GetBullets()) {
+        Color bc = (bb.team == lf::gameplay::Team::Ally) ? Color{130, 215, 255, 255} : Color{255, 110, 90, 255};
+        DrawLine3D(bb.prevPos, bb.pos, bc);
     }
 
     // Вибухи (RPG-7)
@@ -70,17 +100,15 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
         DrawSphereWires(fx.pos, r, 10, 10, Color{255, 210, 90, alpha});
     }
 
-    // Модель гравця у 3-й особі
+    // Модель гравця або зброї від 1-ї особи
     if (player.IsThirdPerson()) {
         Vector3 p = player.GetPosition();
         float bodyH = 1.68f;
         if (player.GetStance() == lf::gameplay::Stance::Crouching) bodyH = 1.08f;
         else if (player.GetStance() == lf::gameplay::Stance::Prone) bodyH = 0.42f;
-
-        DrawCube({p.x, p.y + bodyH * 0.5f, p.z}, 0.65f, bodyH, 0.45f, Color{72, 92, 62, 255});
+        DrawCube({p.x, p.y + bodyH * 0.5f, p.z}, 0.65f, bodyH, 0.45f, Color{66, 118, 86, 255});
         DrawCube({p.x, p.y + bodyH + 0.18f, p.z}, 0.36f, 0.36f, 0.36f, Color{198, 162, 130, 255});
     } else {
-        // Проста 3D-модель зброї від 1-ї особи
         const auto& def = *weapons.GetCurrentSlot().def;
         Vector3 fwd = Vector3Normalize(player.GetAimDirection());
         Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, {0.0f, 1.0f, 0.0f}));

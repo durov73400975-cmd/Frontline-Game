@@ -1,6 +1,7 @@
 #include "raylib.h"
 
 #include "core/config.hpp"
+#include "gameplay/bots.hpp"
 #include "gameplay/player.hpp"
 #include "gameplay/weapons.hpp"
 #include "render/renderer.hpp"
@@ -14,7 +15,7 @@ int main() {
     InitWindow(0, 0, "Linia Fronta");
 #else
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
-    InitWindow(cfg.width, cfg.height, "Linia Fronta (C++ Stage 2)");
+    InitWindow(cfg.width, cfg.height, "Linia Fronta (C++ Stage 3)");
 #endif
 
     SetTargetFPS(cfg.targetFps);
@@ -24,6 +25,9 @@ int main() {
 
     lf::gameplay::Player player;
     player.Respawn(terrain);
+
+    lf::gameplay::BotSystem bots;
+    bots.SetMode(lf::gameplay::GameMode::Skirmish8, terrain);
 
     lf::gameplay::WeaponSystem weapons;
     weapons.ResetTargetsAndAmmo(terrain);
@@ -36,7 +40,25 @@ int main() {
         float dt = GetFrameTime();
         elapsed += dt;
 
-        // Перемикання зброї клавішами 1-7 та колесом миші
+        // Перемикання режимів гри: F1..F4
+        if (IsKeyPressed(KEY_F1)) {
+            bots.SetMode(lf::gameplay::GameMode::Train, terrain);
+            weapons.ResetTargetsAndAmmo(terrain);
+            player.Respawn(terrain);
+        } else if (IsKeyPressed(KEY_F2)) {
+            bots.SetMode(lf::gameplay::GameMode::Skirmish8, terrain);
+            weapons.RefillAmmo();
+            player.Respawn(terrain);
+        } else if (IsKeyPressed(KEY_F3)) {
+            bots.SetMode(lf::gameplay::GameMode::Capture12, terrain);
+            weapons.RefillAmmo();
+            player.Respawn(terrain);
+        } else if (IsKeyPressed(KEY_F4)) {
+            bots.SetMode(lf::gameplay::GameMode::Survival, terrain);
+            weapons.RefillAmmo();
+            player.Respawn(terrain);
+        }
+
         if (!player.IsDead()) {
             for (int i = 0; i < weapons.GetWeaponCount(); ++i) {
                 if (IsKeyPressed(KEY_ONE + i)) {
@@ -47,12 +69,18 @@ int main() {
             if (wheel > 0.1f) weapons.CycleWeapon(-1);
             else if (wheel < -0.1f) weapons.CycleWeapon(1);
 
-            if (IsKeyPressed(KEY_T)) {
+            // Поповнити боєкомплект за $100
+            if (IsKeyPressed(KEY_B) && player.SpendCredits(100)) {
+                weapons.RefillAmmo();
+            }
+
+            if (IsKeyPressed(KEY_T) && bots.GetMode() == lf::gameplay::GameMode::Train) {
                 weapons.ResetTargetsAndAmmo(terrain);
             }
         }
 
         player.Update(dt, terrain, cfg.mouseSensitivity);
+        bots.Update(dt, terrain, player);
 
         bool canShoot = !player.IsDead() && (player.IsCursorLocked() || IsKeyDown(KEY_F));
 #if defined(PLATFORM_ANDROID)
@@ -67,6 +95,8 @@ int main() {
         weapons.Update(
             dt,
             terrain,
+            bots,
+            player,
             player.GetEyePosition(),
             player.GetAimDirection(),
             fireHeld,
@@ -83,11 +113,13 @@ int main() {
             player.ApplyRecoil(recoilPitch, recoilYaw);
         }
 
+        bool showScoreboard = IsKeyDown(KEY_P);
+
         BeginDrawing();
         ClearBackground(Color{132, 174, 214, 255});
 
-        renderer.DrawWorld(terrain, player, weapons, elapsed);
-        lf::ui::DrawHud(terrain, player, weapons);
+        renderer.DrawWorld(terrain, player, weapons, bots, elapsed);
+        lf::ui::DrawHud(terrain, player, weapons, bots, showScoreboard);
 
         EndDrawing();
     }

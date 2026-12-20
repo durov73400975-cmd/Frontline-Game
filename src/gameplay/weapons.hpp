@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "gameplay/bots.hpp"
 #include "raylib.h"
 #include "world/terrain.hpp"
 
@@ -19,10 +20,10 @@ struct WeaponDef {
     const char* id = "";
     const char* name = "";
     float damage = 28.0f;
-    float fireRate = 9.0f;       // Пострілів за секунду
-    float muzzleSpeed = 180.0f;  // м/с
-    float spread = 0.015f;       // Радіан (від стегна)
-    float adsSpread = 0.003f;    // Радіан (у прицілі)
+    float fireRate = 9.0f;
+    float muzzleSpeed = 180.0f;
+    float spread = 0.015f;
+    float adsSpread = 0.003f;
     float recoilPitch = 0.018f;
     float recoilYaw = 0.008f;
     float reloadTime = 2.0f;
@@ -61,7 +62,7 @@ struct ExplosionFx {
 };
 
 struct TargetDummy {
-    Vector3 pos{};        // Стопа
+    Vector3 pos{};
     float hp = 100.0f;
     float maxHp = 100.0f;
     float hitFlash = 0.0f;
@@ -82,8 +83,11 @@ public:
     WeaponSystem();
 
     void ResetTargetsAndAmmo(const lf::world::Terrain& terrain);
+    void RefillAmmo();
     void Update(float dt,
                 const lf::world::Terrain& terrain,
+                BotSystem& bots,
+                Player& player,
                 Vector3 muzzlePos,
                 Vector3 aimDir,
                 bool fireHeld,
@@ -119,10 +123,11 @@ public:
 private:
     void InitCatalog();
     void FireOne(Vector3 muzzlePos, Vector3 aimDir, float spread, float& outRecoilPitch, float& outRecoilYaw);
-    HitZone RaycastTarget(Vector3 a, Vector3 b, const TargetDummy& t, Vector3& outHit) const;
+    HitZone RaycastHuman(Vector3 a, Vector3 b, Vector3 footPos, Vector3& outHit) const;
     bool SegmentHitsBox(Vector3 a, Vector3 b, Vector3 center, Vector3 size) const;
-    void ApplyExplosion(Vector3 center, float radius, float baseDamage);
-    void RegisterHit(TargetDummy& t, float dmg, HitZone zone);
+    void ApplyExplosion(Vector3 center, float radius, float baseDamage, BotSystem& bots, Player& player);
+    void RegisterDummyHit(TargetDummy& t, float dmg, HitZone zone, Player& player);
+    void RegisterBotHit(Bot& b, float dmg, HitZone zone, BotSystem& bots, Player& player);
 
     std::vector<WeaponDef> catalog_;
     std::vector<WeaponSlot> slots_;

@@ -29,7 +29,6 @@ WeaponSystem::WeaponSystem() {
 
 void WeaponSystem::InitCatalog() {
     catalog_.clear();
-    // 7 базових видів зброї (архітектурна основа для перенесення точних цифр з WEAPONS)
     catalog_.push_back({"ar",  "AK-74M", 29.0f, 9.5f,  210.0f, 0.017f, 0.004f, 0.018f, 0.007f, 2.1f, 30, 120, 1, true,  false, 0.0f, Color{58, 60, 62, 255},  {0.075f, 0.11f, 0.56f}});
     catalog_.push_back({"smg", "MP5",    21.0f, 13.0f, 165.0f, 0.022f, 0.006f, 0.013f, 0.009f, 1.7f, 30, 150, 1, true,  false, 0.0f, Color{48, 52, 58, 255},  {0.068f, 0.10f, 0.42f}});
     catalog_.push_back({"sg",  "M870",   16.0f, 1.4f,  135.0f, 0.058f, 0.036f, 0.048f, 0.014f, 2.5f, 8,  32,  7, false, false, 0.0f, Color{88, 62, 42, 255},  {0.085f, 0.11f, 0.62f}});
@@ -44,17 +43,20 @@ void WeaponSystem::InitCatalog() {
     }
 }
 
-void WeaponSystem::ResetTargetsAndAmmo(const lf::world::Terrain& terrain) {
+void WeaponSystem::RefillAmmo() {
     for (auto& slot : slots_) {
         slot.ammoInMag = slot.def->magSize;
         slot.ammoReserve = slot.def->maxReserve;
     }
     reloadTimer_ = 0.0f;
+}
+
+void WeaponSystem::ResetTargetsAndAmmo(const lf::world::Terrain& terrain) {
+    RefillAmmo();
     fireCooldown_ = 0.0f;
     projectiles_.clear();
     explosions_.clear();
 
-    // 8 тактичних мішеней на полігоні перед гравцем
     targets_.clear();
     const Vector2 coords[] = {
         { -6.0f, -12.0f },
@@ -100,6 +102,8 @@ float WeaponSystem::GetReloadProgress() const {
 
 void WeaponSystem::Update(float dt,
                           const lf::world::Terrain& terrain,
+                          BotSystem& bots,
+                          Player& player,
                           Vector3 muzzlePos,
                           Vector3 aimDir,
                           bool fireHeld,
@@ -122,7 +126,6 @@ void WeaponSystem::Update(float dt,
     auto& slot = slots_[currentIndex_];
     const auto* def = slot.def;
 
-    // Перезарядка
     if (allowInput && reloadPressed && reloadTimer_ <= 0.0f &&
         slot.ammoInMag < def->magSize && slot.ammoReserve > 0) {
         reloadTimer_ = def->reloadTime;
@@ -139,7 +142,6 @@ void WeaponSystem::Update(float dt,
         }
     }
 
-    // Постріл
     bool wantsFire = def->fullAuto ? fireHeld : firePressed;
     if (allowInput && wantsFire && reloadTimer_ <= 0.0f && fireCooldown_ <= 0.0f) {
         if (slot.ammoInMag > 0) {
@@ -153,12 +155,12 @@ void WeaponSystem::Update(float dt,
             muzzleFlashTimer_ = 0.055f;
             recoilKick_ = 1.0f;
         } else if (slot.ammoReserve > 0) {
-            // Авто-перезарядка при порожньому магазині
             reloadTimer_ = def->reloadTime;
         }
     }
 
-    // Оновлення куль і ракет
+    bool dummiesActive = (bots.GetMode() == GameMode::Train);
+
     for (auto& p : projectiles_) {
         if (!p.active) continue;
 
@@ -175,55 +177,73 @@ void WeaponSystem::Update(float dt,
         bool impacted = false;
         Vector3 impactPos = p.pos;
 
-        // 1. Влучання в мішені
-        for (auto& t : targets_) {
-            if (!t.alive) continue;
-            Vector3 hitPos{};
-            HitZone zone = RaycastTarget(p.prevPos, p.pos, t, hitPos);
-            if (zone != HitZone::None) {
-                impacted = true;
-                impactPos = hitPos;
-                if (p.explosive) {
-                    ApplyExplosion(impactPos, p.blastRadius, p.damage);
-                } else {
-                    float mult = 1.0f;
-                    if (zone == HitZone::Head) mult = 2.2f;
-                    else if (zone == HitZone::Legs) mult = 0.7f;
-                    RegisterHit(t, p.damage * mult, zone);
-                }
-                break;
-            }
-        }
-
-        // 2. Влучання в землю
-        if (!impacted) {
-            float gy = terrain.GetHeightAt(p.pos.x, p.pos.z);
-            if (p.pos.y <= gy) {
-                impacted = true;
-                impactPos = { p.pos.x, gy, p.pos.z };
-                if (p.explosive) {
-                    ApplyExplosion(impactPos, p.blastRadius, p.damage);
-                }
-            }
-        }
-
-        // 3. Влучання в будинки / укриття / дерева
-        if (!impacted) {
-            for (const auto& box : terrain.GetBoxes()) {
-                if (SegmentHitsBox(p.prevPos, p.pos, box.center, box.size)) {
+        // 1. Влучання в мішені (режим TRAIN)
+        if (dummiesActive) {
+            for (auto& t : targets_) {
+                if (!t.alive) continue;
+                Vector3 hitPos{};
+                HitZone zone = RaycastHuman(p.prevPos, p.pos, t.pos, hitPos);
+                if (zone != HitZone::None) {
                     impacted = true;
-                    impactPos = p.prevPos;
+                    impactPos = hitPos;
                     if (p.explosive) {
-                        ApplyExplosion(impactPos, p.blastRadius, p.damage);
+                        ApplyExplosion(impactPos, p.blastRadius, p.damage, bots, player);
+                    } else {
+                        float mult = (zone == HitZone::Head) ? 2.2f : ((zone == HitZone::Legs) ? 0.7f : 1.0f);
+                        RegisterDummyHit(t, p.damage * mult, zone, player);
                     }
                     break;
                 }
             }
         }
 
-        if (impacted) {
-            p.active = false;
+        // 2. Влучання у ворожих ботів
+        if (!impacted && !dummiesActive) {
+            for (auto& b : bots.GetBots()) {
+                if (!b.alive || b.team == Team::Ally) continue;
+                Vector3 hitPos{};
+                HitZone zone = RaycastHuman(p.prevPos, p.pos, b.pos, hitPos);
+                if (zone != HitZone::None) {
+                    impacted = true;
+                    impactPos = hitPos;
+                    if (p.explosive) {
+                        ApplyExplosion(impactPos, p.blastRadius, p.damage, bots, player);
+                    } else {
+                        float mult = (zone == HitZone::Head) ? 2.2f : ((zone == HitZone::Legs) ? 0.7f : 1.0f);
+                        RegisterBotHit(b, p.damage * mult, zone, bots, player);
+                    }
+                    break;
+                }
+            }
         }
+
+        // 3. Влучання в землю
+        if (!impacted) {
+            float gy = terrain.GetHeightAt(p.pos.x, p.pos.z);
+            if (p.pos.y <= gy) {
+                impacted = true;
+                impactPos = { p.pos.x, gy, p.pos.z };
+                if (p.explosive) {
+                    ApplyExplosion(impactPos, p.blastRadius, p.damage, bots, player);
+                }
+            }
+        }
+
+        // 4. Влучання в будинки / укриття
+        if (!impacted) {
+            for (const auto& box : terrain.GetBoxes()) {
+                if (SegmentHitsBox(p.prevPos, p.pos, box.center, box.size)) {
+                    impacted = true;
+                    impactPos = p.prevPos;
+                    if (p.explosive) {
+                        ApplyExplosion(impactPos, p.blastRadius, p.damage, bots, player);
+                    }
+                    break;
+                }
+            }
+        }
+
+        if (impacted) p.active = false;
     }
 
     projectiles_.erase(
@@ -231,7 +251,6 @@ void WeaponSystem::Update(float dt,
                        [](const Projectile& p) { return !p.active; }),
         projectiles_.end());
 
-    // Оновлення мішеней (відскок/спалахи/відновлення)
     for (auto& t : targets_) {
         t.hitFlash = std::max(0.0f, t.hitFlash - dt);
         if (!t.alive) {
@@ -245,10 +264,7 @@ void WeaponSystem::Update(float dt,
         }
     }
 
-    // Оновлення вибухів
-    for (auto& fx : explosions_) {
-        fx.timer += dt;
-    }
+    for (auto& fx : explosions_) fx.timer += dt;
     explosions_.erase(
         std::remove_if(explosions_.begin(), explosions_.end(),
                        [](const ExplosionFx& fx) { return fx.timer >= fx.maxTime; }),
@@ -291,9 +307,7 @@ bool WeaponSystem::SegmentHitsBox(Vector3 a, Vector3 b, Vector3 center, Vector3 
     float tmax = 1.0f;
 
     auto slab = [&](float start, float dir, float lo, float hi) -> bool {
-        if (std::fabs(dir) < 1e-6f) {
-            return start >= lo && start <= hi;
-        }
+        if (std::fabs(dir) < 1e-6f) return start >= lo && start <= hi;
         float inv = 1.0f / dir;
         float t1 = (lo - start) * inv;
         float t2 = (hi - start) * inv;
@@ -308,42 +322,49 @@ bool WeaponSystem::SegmentHitsBox(Vector3 a, Vector3 b, Vector3 center, Vector3 
            slab(a.z, d.z, minB.z, maxB.z);
 }
 
-HitZone WeaponSystem::RaycastTarget(Vector3 a, Vector3 b, const TargetDummy& t, Vector3& outHit) const {
-    // Голова (y: 1.48 .. 1.88)
-    if (SegmentHitsBox(a, b, {t.pos.x, t.pos.y + 1.68f, t.pos.z}, {0.38f, 0.38f, 0.38f})) {
-        outHit = {t.pos.x, t.pos.y + 1.68f, t.pos.z};
+HitZone WeaponSystem::RaycastHuman(Vector3 a, Vector3 b, Vector3 footPos, Vector3& outHit) const {
+    if (SegmentHitsBox(a, b, {footPos.x, footPos.y + 1.68f, footPos.z}, {0.42f, 0.40f, 0.42f})) {
+        outHit = {footPos.x, footPos.y + 1.68f, footPos.z};
         return HitZone::Head;
     }
-    // Торс (y: 0.72 .. 1.48)
-    if (SegmentHitsBox(a, b, {t.pos.x, t.pos.y + 1.10f, t.pos.z}, {0.66f, 0.76f, 0.42f})) {
-        outHit = {t.pos.x, t.pos.y + 1.10f, t.pos.z};
+    if (SegmentHitsBox(a, b, {footPos.x, footPos.y + 1.10f, footPos.z}, {0.68f, 0.76f, 0.44f})) {
+        outHit = {footPos.x, footPos.y + 1.10f, footPos.z};
         return HitZone::Torso;
     }
-    // Ноги (y: 0.0 .. 0.72)
-    if (SegmentHitsBox(a, b, {t.pos.x, t.pos.y + 0.36f, t.pos.z}, {0.58f, 0.72f, 0.38f})) {
-        outHit = {t.pos.x, t.pos.y + 0.36f, t.pos.z};
+    if (SegmentHitsBox(a, b, {footPos.x, footPos.y + 0.36f, footPos.z}, {0.58f, 0.72f, 0.40f})) {
+        outHit = {footPos.x, footPos.y + 0.36f, footPos.z};
         return HitZone::Legs;
     }
     return HitZone::None;
 }
 
-void WeaponSystem::ApplyExplosion(Vector3 center, float radius, float baseDamage) {
+void WeaponSystem::ApplyExplosion(Vector3 center, float radius, float baseDamage,
+                                  BotSystem& bots, Player& player) {
     explosions_.push_back({center, radius, 0.0f, 0.45f});
-    for (auto& t : targets_) {
-        if (!t.alive) continue;
-        Vector3 tCenter = {t.pos.x, t.pos.y + 1.0f, t.pos.z};
-        float dist = Vector3Distance(center, tCenter);
-        if (dist <= radius) {
-            float falloff = 1.0f - (dist / radius) * 0.75f;
-            RegisterHit(t, baseDamage * falloff, HitZone::Torso);
+    if (bots.GetMode() == GameMode::Train) {
+        for (auto& t : targets_) {
+            if (!t.alive) continue;
+            float dist = Vector3Distance(center, {t.pos.x, t.pos.y + 1.0f, t.pos.z});
+            if (dist <= radius) {
+                RegisterDummyHit(t, baseDamage * (1.0f - (dist / radius) * 0.75f), HitZone::Torso, player);
+            }
+        }
+    } else {
+        for (auto& b : bots.GetBots()) {
+            if (!b.alive || b.team == Team::Ally) continue;
+            float dist = Vector3Distance(center, {b.pos.x, b.pos.y + 1.0f, b.pos.z});
+            if (dist <= radius) {
+                RegisterBotHit(b, baseDamage * (1.0f - (dist / radius) * 0.75f), HitZone::Torso, bots, player);
+            }
         }
     }
 }
 
-void WeaponSystem::RegisterHit(TargetDummy& t, float dmg, HitZone zone) {
+void WeaponSystem::RegisterDummyHit(TargetDummy& t, float dmg, HitZone zone, Player& player) {
     t.hp -= dmg;
     t.hitFlash = 0.2f;
     totalHits_++;
+    player.AddCredits(10);
 
     hitFeedback_.timer = 0.28f;
     hitFeedback_.headshot = (zone == HitZone::Head);
@@ -356,6 +377,24 @@ void WeaponSystem::RegisterHit(TargetDummy& t, float dmg, HitZone zone) {
         t.respawnTimer = 3.5f;
         hitFeedback_.killed = true;
         totalKills_++;
+        player.AddCredits(zone == HitZone::Head ? 80 : 50);
+    }
+}
+
+void WeaponSystem::RegisterBotHit(Bot& b, float dmg, HitZone zone, BotSystem& bots, Player& player) {
+    bool wasAlive = b.alive;
+    bots.OnBotDamagedByPlayer(b, dmg);
+    totalHits_++;
+    player.AddCredits(15);
+
+    hitFeedback_.timer = 0.28f;
+    hitFeedback_.headshot = (zone == HitZone::Head);
+    hitFeedback_.lastDamage = dmg;
+    hitFeedback_.killed = wasAlive && !b.alive;
+
+    if (hitFeedback_.killed) {
+        totalKills_++;
+        player.AddCredits(zone == HitZone::Head ? 180 : 120);
     }
 }
 

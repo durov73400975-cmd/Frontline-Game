@@ -8,11 +8,19 @@ namespace lf::ui {
 
 void DrawHud(const lf::world::Terrain& terrain,
              const lf::gameplay::Player& player,
-             const lf::gameplay::WeaponSystem& weapons) {
+             const lf::gameplay::WeaponSystem& weapons,
+             const lf::gameplay::BotSystem& bots,
+             bool showScoreboard) {
     int w = GetScreenWidth();
     int h = GetScreenHeight();
 
-    // Приціл (звужується під час ADS)
+    // Червоний спалах при отриманні шкоди
+    if (player.GetDamageFlash() > 0.0f) {
+        auto a = static_cast<unsigned char>(player.GetDamageFlash() * 190.0f);
+        DrawRectangle(0, 0, w, h, Color{200, 30, 25, a});
+    }
+
+    // Приціл
     int gap = player.IsAiming() ? 4 : 9;
     int len = player.IsAiming() ? 7 : 10;
     Color crossColor = player.IsAiming() ? Color{255, 220, 110, 240} : RAYWHITE;
@@ -21,7 +29,7 @@ void DrawHud(const lf::world::Terrain& terrain,
     DrawLine(w / 2, h / 2 - gap - len, w / 2, h / 2 - gap, crossColor);
     DrawLine(w / 2, h / 2 + gap, w / 2, h / 2 + gap + len, crossColor);
 
-    // Хітмаркер при влучанні в мішень
+    // Хітмаркер
     const auto& hf = weapons.GetHitFeedback();
     if (hf.timer > 0.0f) {
         Color hc = hf.headshot ? Color{255, 70, 55, 255} : (hf.killed ? Color{255, 210, 60, 255} : RAYWHITE);
@@ -29,27 +37,37 @@ void DrawHud(const lf::world::Terrain& terrain,
         DrawLine(w / 2 + 12, h / 2 - 12, w / 2 + 5, h / 2 - 5, hc);
         DrawLine(w / 2 - 12, h / 2 + 12, w / 2 - 5, h / 2 + 5, hc);
         DrawLine(w / 2 + 12, h / 2 + 12, w / 2 + 5, h / 2 + 5, hc);
-
         const char* dmgTxt = hf.headshot
             ? TextFormat("HEAD -%.0f", hf.lastDamage)
             : (hf.killed ? TextFormat("KIA -%.0f", hf.lastDamage) : TextFormat("-%.0f", hf.lastDamage));
         DrawText(dmgTxt, w / 2 + 18, h / 2 - 22, 16, hc);
     }
 
-    // Верхня ліва панель статусу
-    DrawRectangle(12, 12, 360, 88, Color{0, 0, 0, 145});
-    DrawText("LINIA FRONTA C++ | STAGE 2", 22, 20, 18, Color{255, 210, 90, 255});
-    Vector3 pos = player.GetPosition();
-    DrawText(TextFormat("Map: %s | FPS: %d | Pos: %.0f, %.1f, %.0f",
-                        terrain.GetMapId().c_str(), GetFPS(), pos.x, pos.y, pos.z),
-             22, 44, 14, RAYWHITE);
+    // Верхня ліва панель
+    DrawRectangle(12, 12, 340, 88, Color{0, 0, 0, 145});
+    DrawText(TextFormat("STAGE 3 | MODE: %s", bots.GetModeName()), 22, 20, 18, Color{255, 210, 90, 255});
+    DrawText(TextFormat("FPS: %d | K/D: %d/%d | $%d",
+                        GetFPS(), weapons.GetKills(), player.GetDeaths(), player.GetCredits()),
+             22, 44, 15, RAYWHITE);
+    DrawText("F1:TRAIN  F2:8v8  F3:12v12  F4:SURV", 22, 68, 13, Color{190, 220, 195, 255});
 
-    const char* stanceText = "STAND";
-    if (player.GetStance() == lf::gameplay::Stance::Crouching) stanceText = "CROUCH";
-    else if (player.GetStance() == lf::gameplay::Stance::Prone) stanceText = "PRONE";
-    DrawText(TextFormat("Stance: %s | Hits: %d | Kills: %d",
-                        stanceText, weapons.GetHits(), weapons.GetKills()),
-             22, 66, 14, Color{200, 220, 200, 255});
+    // Верхня центральна панель рахунку команд / хвилі
+    if (bots.GetMode() != lf::gameplay::GameMode::Train) {
+        int cx = w / 2 - 110;
+        DrawRectangle(cx, 12, 220, 48, Color{0, 0, 0, 155});
+        if (bots.GetMode() == lf::gameplay::GameMode::Survival) {
+            DrawText(TextFormat("WAVE %d", bots.GetWave()), cx + 22, 22, 20, Color{255, 215, 100, 255});
+            DrawText(TextFormat("ENEMIES: %d", bots.GetEnemiesAlive()), cx + 114, 26, 14, Color{255, 120, 110, 255});
+        } else {
+            DrawText(TextFormat("BLUE %d", bots.GetAllyScore()), cx + 18, 18, 18, Color{100, 185, 255, 255});
+            DrawText(TextFormat("RED %d", bots.GetEnemyScore()), cx + 128, 18, 18, Color{255, 105, 95, 255});
+            if (bots.GetMode() == lf::gameplay::GameMode::Capture12) {
+                float p = (bots.GetCaptureProgress() + 1.0f) * 0.5f;
+                DrawRectangle(cx + 18, 42, 184, 8, Color{210, 75, 65, 220});
+                DrawRectangle(cx + 18, 42, static_cast<int>(184 * p), 8, Color{70, 175, 255, 240});
+            }
+        }
+    }
 
     // Нижня ліва панель: HP та стаміна
     int barX = 16;
@@ -84,72 +102,89 @@ void DrawHud(const lf::world::Terrain& terrain,
         DrawRectangle(wx + 112, wy + 40, static_cast<int>(96 * rp), 12, Color{110, 205, 255, 255});
         DrawText("RELOAD", wx + 122, wy + 22, 13, Color{150, 220, 255, 255});
     } else {
-        DrawText(slot.def->fullAuto ? "AUTO" : "SEMI", wx + 158, wy + 12, 13, LIGHTGRAY);
+        DrawText("B: Ammo $100", wx + 122, wy + 12, 12, LIGHTGRAY);
     }
 
-    // Міні-карта (верхній правий кут)
+    // Міні-карта
     int mapSize = 132;
     int mx = w - mapSize - 14;
     int my = 14;
     DrawRectangle(mx, my, mapSize, mapSize, Color{24, 34, 24, 185});
     DrawRectangleLines(mx, my, mapSize, mapSize, Color{200, 210, 190, 180});
 
-    float worldSpan = 900.0f;
+    float worldSpan = 320.0f;
     float scale = static_cast<float>(mapSize) / worldSpan;
     auto toMap = [&](float wxp, float wzp) -> Vector2 {
         return {mx + mapSize * 0.5f + wxp * scale, my + mapSize * 0.5f + wzp * scale};
     };
 
-    for (const auto& lake : terrain.GetLakes()) {
-        Vector2 lp = toMap(lake.x, lake.z);
-        DrawEllipse(static_cast<int>(lp.x), static_cast<int>(lp.y),
-                    lake.radiusX * scale, lake.radiusZ * scale, Color{48, 118, 165, 210});
+    DrawLine(mx, my + mapSize / 2, mx + mapSize, my + mapSize / 2, Color{130, 125, 110, 180});
+    DrawLine(mx + mapSize / 2, my, mx + mapSize / 2, my + mapSize, Color{130, 125, 110, 180});
+
+    if (bots.GetMode() == lf::gameplay::GameMode::Capture12) {
+        Vector2 cp = toMap(bots.GetCapturePoint().x, bots.GetCapturePoint().z);
+        DrawCircleLines(static_cast<int>(cp.x), static_cast<int>(cp.y),
+                        bots.GetCaptureRadius() * scale, Color{255, 220, 100, 200});
     }
 
-    DrawLine(mx, my + mapSize / 2, mx + mapSize, my + mapSize / 2, Color{130, 125, 110, 200});
-    DrawLine(mx + mapSize / 2, my, mx + mapSize / 2, my + mapSize, Color{130, 125, 110, 200});
-
-    for (const auto& box : terrain.GetBoxes()) {
-        if (box.isRoof && box.size.x > 6.0f) {
-            Vector2 bp = toMap(box.center.x, box.center.z);
+    if (bots.GetMode() == lf::gameplay::GameMode::Train) {
+        for (const auto& t : weapons.GetTargets()) {
+            if (!t.alive) continue;
+            Vector2 tp = toMap(t.pos.x, t.pos.z);
+            if (tp.x > mx + 2 && tp.x < mx + mapSize - 2 && tp.y > my + 2 && tp.y < my + mapSize - 2) {
+                DrawCircleV(tp, 2.5f, Color{240, 80, 70, 255});
+            }
+        }
+    } else {
+        for (const auto& b : bots.GetBots()) {
+            if (!b.alive) continue;
+            Vector2 bp = toMap(b.pos.x, b.pos.z);
             if (bp.x > mx + 2 && bp.x < mx + mapSize - 2 && bp.y > my + 2 && bp.y < my + mapSize - 2) {
-                DrawRectangle(static_cast<int>(bp.x - 2), static_cast<int>(bp.y - 2), 4, 4, Color{220, 185, 145, 255});
+                DrawCircleV(bp, 2.6f, (b.team == lf::gameplay::Team::Ally) ? Color{85, 175, 255, 255} : Color{245, 75, 65, 255});
             }
         }
     }
 
-    // Мішені на міні-карті
-    for (const auto& t : weapons.GetTargets()) {
-        if (!t.alive) continue;
-        Vector2 tp = toMap(t.pos.x, t.pos.z);
-        if (tp.x > mx + 2 && tp.x < mx + mapSize - 2 && tp.y > my + 2 && tp.y < my + mapSize - 2) {
-            DrawCircleV(tp, 2.2f, Color{240, 80, 70, 255});
-        }
-    }
-
+    Vector3 pos = player.GetPosition();
     Vector2 pp = toMap(pos.x, pos.z);
     if (pp.x >= mx && pp.x <= mx + mapSize && pp.y >= my && pp.y <= my + mapSize) {
         float yaw = player.GetYaw();
         Vector2 dirEnd = { pp.x + std::sin(yaw) * 12.0f, pp.y - std::cos(yaw) * 12.0f };
         DrawLineV(pp, dirEnd, Color{255, 230, 80, 255});
-        DrawCircleV(pp, 3.5f, Color{90, 240, 120, 255});
+        DrawCircleV(pp, 3.8f, Color{90, 240, 120, 255});
+    }
+
+    // Таблиця рахунку (клавіша P)
+    if (showScoreboard) {
+        int sx = w / 2 - 190;
+        int sy = h / 2 - 110;
+        DrawRectangle(sx, sy, 380, 220, Color{12, 16, 14, 220});
+        DrawRectangleLines(sx, sy, 380, 220, Color{220, 195, 110, 220});
+        DrawText(TextFormat("SCOREBOARD — %s", bots.GetModeName()), sx + 22, sy + 18, 20, Color{255, 215, 100, 255});
+        DrawText(TextFormat("Player Kills: %d   Deaths: %d", weapons.GetKills(), player.GetDeaths()), sx + 22, sy + 58, 16, RAYWHITE);
+        DrawText(TextFormat("Credits: $%d   Total Hits: %d", player.GetCredits(), weapons.GetHits()), sx + 22, sy + 86, 16, RAYWHITE);
+        DrawText(TextFormat("Allies Alive: %d   Enemies Alive: %d", bots.GetAlliesAlive(), bots.GetEnemiesAlive()), sx + 22, sy + 122, 16, Color{180, 220, 255, 255});
+        DrawText(TextFormat("Team Score  BLUE %d  :  %d RED", bots.GetAllyScore(), bots.GetEnemyScore()), sx + 22, sy + 154, 16, RAYWHITE);
+        DrawText("Hold P to view scoreboard", sx + 22, sy + 186, 13, LIGHTGRAY);
     }
 
 #if !defined(PLATFORM_ANDROID)
     const char* hint = player.IsCursorLocked()
-        ? "LMB/F shoot | R reload | 1-7/Wheel weapon | RMB/Q ADS | C/Z stance | T reset | TAB mouse"
-        : "Press TAB or L to lock mouse and aim";
+        ? "LMB/F shoot | R reload | B ammo($100) | 1-7 weapon | F1-F4 mode | P score | TAB mouse"
+        : "Press TAB or L to lock mouse and play";
     int tw = MeasureText(hint, 13);
     DrawRectangle(w / 2 - tw / 2 - 8, h - 26, tw + 16, 20, Color{0, 0, 0, 135});
     DrawText(hint, w / 2 - tw / 2, h - 22, 13, LIGHTGRAY);
 #endif
 
     if (player.IsDead()) {
-        DrawRectangle(0, 0, w, h, Color{140, 20, 20, 110});
+        DrawRectangle(0, 0, w, h, Color{140, 20, 20, 120});
         const char* deadMsg = "KIA — Press R to Respawn";
         int dw = MeasureText(deadMsg, 28);
         DrawText(deadMsg, w / 2 - dw / 2, h / 2 - 14, 28, RAYWHITE);
     }
+
+    (void)terrain;
 }
 
 } // namespace lf::ui

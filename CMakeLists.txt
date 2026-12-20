@@ -5,13 +5,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Опції збірки
 option(BUILD_EXAMPLES "Build raylib examples" OFF)
 option(BUILD_GAMES "Build raylib games" OFF)
 
 include(FetchContent)
 
-# 1. raylib (3D, ввід, аудіо, кросплатформність PC + Android)
 FetchContent_Declare(
     raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
@@ -25,7 +23,6 @@ if(ANDROID)
 endif()
 FetchContent_MakeAvailable(raylib)
 
-# 2. nlohmann/json (налаштування, збереження, конфіги карт/зброї)
 FetchContent_Declare(
     json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
@@ -34,13 +31,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(json)
 
-# Вихідні файли гри
 set(GAME_SOURCES
     src/main.cpp
     src/core/config.cpp
     src/world/terrain.cpp
     src/render/renderer.cpp
     src/gameplay/player.cpp
+    src/gameplay/bots.cpp
     src/gameplay/weapons.cpp
     src/ui/hud.cpp
 )
@@ -64,7 +61,6 @@ else()
         raylib
         nlohmann_json::nlohmann_json
     )
-    # Копіюємо assets поруч із бінарником
     if(EXISTS "${CMAKE_SOURCE_DIR}/assets")
         add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory

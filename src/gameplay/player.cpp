@@ -12,7 +12,7 @@ Player::Player() {
 }
 
 void Player::Respawn(const lf::world::Terrain& terrain) {
-    feetPos_ = {0.0f, terrain.GetHeightAt(0.0f, 12.0f), 12.0f};
+    feetPos_ = {0.0f, terrain.GetHeightAt(0.0f, 34.0f), 34.0f};
     verticalVel_ = 0.0f;
     airbornePeakY_ = feetPos_.y;
     grounded_ = true;
@@ -28,6 +28,26 @@ void Player::Respawn(const lf::world::Terrain& terrain) {
 void Player::ApplyRecoil(float pitchKick, float yawKick) {
     pitch_ = std::clamp(pitch_ + pitchKick, -1.45f, 1.45f);
     yaw_ += yawKick;
+}
+
+void Player::TakeDamage(float amount) {
+    if (IsDead() || amount <= 0.0f) return;
+    health_ = std::max(0.0f, health_ - amount);
+    damageFlash_ = 0.35f;
+    if (health_ <= 0.0f) {
+        deaths_++;
+    }
+}
+
+void Player::Heal(float amount) {
+    if (IsDead() || amount <= 0.0f) return;
+    health_ = std::min(maxHealth_, health_ + amount);
+}
+
+bool Player::SpendCredits(int amount) {
+    if (credits_ < amount) return false;
+    credits_ -= amount;
+    return true;
 }
 
 void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivity) {
@@ -144,9 +164,7 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         if (!grounded_) {
             float fallHeight = airbornePeakY_ - supportY;
             if (fallHeight > 4.5f) {
-                float dmg = (fallHeight - 4.5f) * 9.0f;
-                health_ = std::max(0.0f, health_ - dmg);
-                damageFlash_ = 0.45f;
+                TakeDamage((fallHeight - 4.5f) * 9.0f);
             }
         }
         feetPos_.y = supportY;

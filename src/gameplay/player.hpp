@@ -18,6 +18,10 @@ public:
     void Respawn(const lf::world::Terrain& terrain);
     void Update(float dt, const lf::world::Terrain& terrain, float sensitivity);
     void ApplyRecoil(float pitchKick, float yawKick);
+    void TakeDamage(float amount);
+    void Heal(float amount);
+    void AddCredits(int amount) { credits_ += amount; }
+    bool SpendCredits(int amount);
 
     const Camera3D& GetCamera() const { return camera_; }
     Vector3 GetPosition() const { return feetPos_; }
@@ -29,6 +33,9 @@ public:
     float GetMaxHealth() const { return maxHealth_; }
     float GetStamina() const { return stamina_; }
     float GetMaxStamina() const { return maxStamina_; }
+    float GetDamageFlash() const { return damageFlash_; }
+    int GetCredits() const { return credits_; }
+    int GetDeaths() const { return deaths_; }
     Stance GetStance() const { return stance_; }
     bool IsGrounded() const { return grounded_; }
     bool IsAiming() const { return aiming_; }
@@ -38,8 +45,8 @@ public:
     bool IsDead() const { return health_ <= 0.0f; }
 
 private:
-    Vector3 feetPos_{0.0f, 0.0f, 16.0f};
-    Vector3 eyePos_{0.0f, 1.75f, 16.0f};
+    Vector3 feetPos_{0.0f, 0.0f, 38.0f};
+    Vector3 eyePos_{0.0f, 1.75f, 38.0f};
     Vector3 lookDir_{0.0f, 0.0f, -1.0f};
     float verticalVel_ = 0.0f;
     float airbornePeakY_ = 0.0f;
@@ -63,6 +70,8 @@ private:
     float stamina_ = 100.0f;
     float maxStamina_ = 100.0f;
     float damageFlash_ = 0.0f;
+    int credits_ = 250;
+    int deaths_ = 0;
 };
 
 } // namespace lf::gameplay
