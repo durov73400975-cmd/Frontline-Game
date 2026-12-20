@@ -1,0 +1,78 @@
+cmake_minimum_required(VERSION 3.20)
+project(LiniaFronta LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(BUILD_EXAMPLES "Build raylib examples" OFF)
+option(BUILD_GAMES "Build raylib games" OFF)
+
+include(FetchContent)
+
+FetchContent_Declare(
+    raylib
+    GIT_REPOSITORY https://github.com/raysan5/raylib.git
+    GIT_TAG 5.5
+    GIT_SHALLOW TRUE
+)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+if(ANDROID)
+    set(PLATFORM "Android" CACHE STRING "" FORCE)
+endif()
+FetchContent_MakeAvailable(raylib)
+
+FetchContent_Declare(
+    json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG v3.11.3
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(json)
+
+set(GAME_SOURCES
+    src/main.cpp
+    src/core/config.cpp
+    src/core/audio.cpp
+    src/core/profile.cpp
+    src/world/terrain.cpp
+    src/render/renderer.cpp
+    src/gameplay/player.cpp
+    src/gameplay/bots.cpp
+    src/gameplay/weapons.cpp
+    src/gameplay/vehicles.cpp
+    src/net/network.cpp
+    src/ui/hud.cpp
+    src/ui/menu.cpp
+)
+
+if(ANDROID)
+    add_library(${PROJECT_NAME} SHARED ${GAME_SOURCES})
+    target_link_libraries(${PROJECT_NAME} PRIVATE
+        raylib
+        nlohmann_json::nlohmann_json
+        android
+        log
+        EGL
+        GLESv2
+        OpenSLES
+        atomic
+    )
+    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "main")
+else()
+    add_executable(${PROJECT_NAME} ${GAME_SOURCES})
+    target_link_libraries(${PROJECT_NAME} PRIVATE
+        raylib
+        nlohmann_json::nlohmann_json
+    )
+    if(EXISTS "${CMAKE_SOURCE_DIR}/assets")
+        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/assets"
+            "$<TARGET_FILE_DIR:${PROJECT_NAME}>/assets"
+        )
+    endif()
+endif()
+
+target_include_directories(${PROJECT_NAME} PRIVATE src)
