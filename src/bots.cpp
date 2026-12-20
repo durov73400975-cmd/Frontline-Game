@@ -375,6 +375,8 @@ void BotSystem::Update(float dt, const lf::world::Terrain& terrain, Player& play
         bool hitWall = false;
         for (const auto& box : terrain.GetBoxes()) {
             if (box.isRoof || box.destroyed) continue;
+            if (std::fabs(bb.pos.x - box.center.x) > box.size.x * 0.5f + 8.0f ||
+                std::fabs(bb.pos.z - box.center.z) > box.size.z * 0.5f + 8.0f) continue;
             if (SegmentHitsBoxSimple(bb.prevPos, bb.pos, box.center, box.size)) {
                 hitWall = true;
                 break;
@@ -389,10 +391,30 @@ void BotSystem::Update(float dt, const lf::world::Terrain& terrain, Player& play
         if (bb.team == Team::Enemy && !player.IsDead()) {
             Vector3 p = player.GetPosition();
             if (SegmentHitsBoxSimple(bb.prevPos, bb.pos, {p.x, p.y + 0.95f, p.z}, {0.75f, 1.85f, 0.75f})) {
-                player.TakeDamage(bb.damage);
+                // Частина тіла за висотою влучання
+                float relY = bb.pos.y - p.y;
+                lf::gameplay::BodyPart part = lf::gameplay::BodyPart::Torso;
+                if (relY < 0.75f) part = lf::gameplay::BodyPart::Legs;
+                else if (relY > 1.55f) part = lf::gameplay::BodyPart::Head;
+                player.TakeDamage(bb.damage, part);
                 bb.active = false;
                 continue;
             }
+
+            // Етап 10: куля свистить повз — придушення вогнем
+            Vector3 chest{p.x, p.y + 1.2f, p.z};
+            Vector3 ab{bb.pos.x - bb.prevPos.x, bb.pos.y - bb.prevPos.y, bb.pos.z - bb.prevPos.z};
+            float len2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
+            float tt = 0.0f;
+            if (len2 > 1e-6f) {
+                tt = ((chest.x - bb.prevPos.x) * ab.x + (chest.y - bb.prevPos.y) * ab.y + (chest.z - bb.prevPos.z) * ab.z) / len2;
+                tt = std::clamp(tt, 0.0f, 1.0f);
+            }
+            float cx = bb.prevPos.x + ab.x * tt - chest.x;
+            float cy = bb.prevPos.y + ab.y * tt - chest.y;
+            float cz = bb.prevPos.z + ab.z * tt - chest.z;
+            float dist = std::sqrt(cx * cx + cy * cy + cz * cz);
+            if (dist < 3.5f) player.AddSuppression((1.0f - dist / 3.5f) * 0.10f);
         }
 
         // Влучання в інших ботів

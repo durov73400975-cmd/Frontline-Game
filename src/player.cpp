@@ -23,6 +23,20 @@ void Player::Respawn(const lf::world::Terrain& terrain) {
     pitch_ = 0.0f;
     currentEyeHeight_ = 1.75f;
     damageFlash_ = 0.0f;
+
+    bleedRate_ = 0.0f;
+    legWound_ = false;
+    morphineTimer_ = 0.0f;
+    sinceDamage_ = 99.0f;
+    bandages_ = 3;
+    morphine_ = 1;
+    treatment_ = Treatment::None;
+    treatTimer_ = 0.0f;
+    treatDuration_ = 0.0f;
+    suppression_ = 0.0f;
+    breath_ = 4.0f;
+    holdingBreath_ = false;
+    breathExhausted_ = false;
 }
 
 void Player::ApplyRecoil(float pitchKick, float yawKick) {
@@ -30,13 +44,70 @@ void Player::ApplyRecoil(float pitchKick, float yawKick) {
     yaw_ += yawKick;
 }
 
-void Player::TakeDamage(float amount) {
+void Player::TakeDamage(float amount, BodyPart part) {
     if (IsDead() || amount <= 0.0f) return;
     health_ = std::max(0.0f, health_ - amount);
     damageFlash_ = 0.35f;
+    sinceDamage_ = 0.0f;
+
+    // Кровотеча: шанс залежить від частини тіла, інтенсивність — від шкоди
+    if (amount >= 8.0f && health_ > 0.0f) {
+        float chance = 0.5f;
+        if (part == BodyPart::Torso) chance = 0.55f;
+        else if (part == BodyPart::Legs) chance = 0.5f;
+        else if (part == BodyPart::Arms) chance = 0.4f;
+        else if (part == BodyPart::Head) chance = 0.7f;
+        if (static_cast<float>(GetRandomValue(0, 999)) / 1000.0f < chance) {
+            bleedRate_ = std::min(6.0f, bleedRate_ + 0.8f + amount * 0.04f);
+        }
+        if (part == BodyPart::Legs) legWound_ = true;
+    }
+
     if (health_ <= 0.0f) {
         deaths_++;
+        treatment_ = Treatment::None;
     }
+}
+
+void Player::TakeFallDamage(float amount) {
+    if (IsDead() || amount <= 0.0f) return;
+    health_ = std::max(0.0f, health_ - amount);
+    damageFlash_ = 0.35f;
+    sinceDamage_ = 0.0f;
+    if (amount >= 15.0f) legWound_ = true;  // тяжке приземлення = травма ноги
+    if (health_ <= 0.0f) deaths_++;
+}
+
+void Player::StartTreatment(Treatment t) {
+    if (IsDead() || t == Treatment::None) return;
+    if (treatment_ == t) {          // повторне натискання скасовує
+        CancelTreatment();
+        return;
+    }
+    if (t == Treatment::Bandage) {
+        if (bandages_ <= 0 || !IsBleeding()) return;
+        treatment_ = t;
+        treatDuration_ = 4.0f;
+    } else {
+        if (morphine_ <= 0 || !legWound_ || morphineTimer_ > 0.0f) return;
+        treatment_ = t;
+        treatDuration_ = 2.0f;
+    }
+    treatTimer_ = treatDuration_;
+}
+
+void Player::CancelTreatment() {
+    treatment_ = Treatment::None;
+    treatTimer_ = 0.0f;
+    treatDuration_ = 0.0f;
+}
+
+bool Player::BuyMedicalSupplies() {
+    if (IsDead() || (bandages_ >= 6 && morphine_ >= 3)) return false;
+    if (!SpendCredits(60)) return false;
+    bandages_ = std::min(6, bandages_ + 2);
+    morphine_ = std::min(3, morphine_ + 1);
+    return true;
 }
 
 void Player::SetCursorLocked(bool locked) {
@@ -90,6 +161,39 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
 
     pitch_ = std::clamp(pitch_, -1.45f, 1.45f);
 
+    // --- Етап 8: кровотеча, регенерація, лікування ---
+    if (!IsDead()) {
+        sinceDamage_ += dt;
+        if (bleedRate_ > 0.0f) {
+            health_ = std::max(0.0f, health_ - bleedRate_ * dt);
+            if (health_ <= 0.0f) {
+                deaths_++;
+                treatment_ = Treatment::None;
+            }
+        } else if (sinceDamage_ > 8.0f && health_ < maxHealth_) {
+            health_ = std::min(maxHealth_, health_ + 0.5f * dt);  // повільне відновлення
+        }
+        morphineTimer_ = std::max(0.0f, morphineTimer_ - dt);
+
+        if (IsKeyPressed(KEY_H)) StartTreatment(Treatment::Bandage);
+        if (IsKeyPressed(KEY_J)) StartTreatment(Treatment::Morphine);
+
+        if (treatment_ != Treatment::None) {
+            treatTimer_ -= dt;
+            if (treatTimer_ <= 0.0f) {
+                if (treatment_ == Treatment::Bandage) {
+                    bandages_--;
+                    bleedRate_ = 0.0f;
+                    sinceDamage_ = 0.0f;
+                } else {
+                    morphine_--;
+                    morphineTimer_ = 60.0f;
+                }
+                CancelTreatment();
+            }
+        }
+    }
+
     if (IsKeyPressed(KEY_V)) {
         thirdPerson_ = !thirdPerson_;
     }
@@ -121,7 +225,8 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         moveRight /= inputLen;
     }
 
-    bool wantsSprint = IsKeyDown(KEY_LEFT_SHIFT) && isMoving && !aiming_ && stance_ == Stance::Standing;
+    bool wantsSprint = IsKeyDown(KEY_LEFT_SHIFT) && isMoving && !aiming_ && stance_ == Stance::Standing &&
+                       !IsLimping() && !IsTreating();
     if (wantsSprint && stamina_ > 1.0f) {
         sprinting_ = true;
         stamina_ = std::max(0.0f, stamina_ - 22.0f * dt);
@@ -136,6 +241,8 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
     else if (stance_ == Stance::Prone) baseSpeed = 1.6f;
     else if (sprinting_) baseSpeed = 9.4f;
     if (aiming_) baseSpeed *= 0.65f;
+    if (IsLimping()) baseSpeed *= 0.6f;
+    if (IsTreating()) baseSpeed *= 0.5f;
 
     Vector3 flatForward = { std::sin(yaw_), 0.0f, -std::cos(yaw_) };
     Vector3 right = { std::cos(yaw_), 0.0f, std::sin(yaw_) };
@@ -174,7 +281,7 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         if (!grounded_) {
             float fallHeight = airbornePeakY_ - supportY;
             if (fallHeight > 4.5f) {
-                TakeDamage((fallHeight - 4.5f) * 9.0f);
+                TakeFallDamage((fallHeight - 4.5f) * 9.0f);
             }
         }
         feetPos_.y = supportY;
@@ -197,10 +304,40 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
     currentFov_ += (targetFov - currentFov_) * std::min(1.0f, dt * 12.0f);
     camera_.fovy = currentFov_;
 
+    // --- Етап 10: хитання зброї, дихання, придушення ---
+    suppression_ = std::max(0.0f, suppression_ - 0.35f * dt);
+    swayTime_ += dt;
+    holdingBreath_ = false;
+    if (aiming_ && !IsDead() && IsKeyDown(KEY_LEFT_CONTROL) && !breathExhausted_ && breath_ > 0.0f) {
+        holdingBreath_ = true;
+        breath_ -= dt;
+        if (breath_ <= 0.0f) { breath_ = 0.0f; breathExhausted_ = true; }
+    } else {
+        breath_ = std::min(4.0f, breath_ + 0.8f * dt);
+        if (breathExhausted_ && breath_ > 1.5f) breathExhausted_ = false;
+    }
+
+    float swayAmp = 0.0016f;
+    if (stance_ == Stance::Crouching) swayAmp *= 0.7f;
+    else if (stance_ == Stance::Prone) swayAmp *= 0.4f;
+    swayAmp *= 1.0f + (1.0f - stamina_ / maxStamina_) * 1.8f;   // втома
+    if (isMoving) swayAmp *= 1.6f;
+    if (aiming_) swayAmp *= 0.6f;
+    if (IsLimping()) swayAmp *= 1.3f;
+    swayAmp *= 1.0f + 0.1f * bleedRate_;
+    swayAmp *= 1.0f + suppression_ * 2.5f;
+    if (holdingBreath_) swayAmp *= 0.15f;
+    else if (breathExhausted_) swayAmp *= 1.5f;
+    if (IsDead()) swayAmp = 0.0f;
+    swayYaw_ = swayAmp * (std::sin(swayTime_ * 1.1f) + 0.6f * std::sin(swayTime_ * 2.3f + 1.0f));
+    swayPitch_ = swayAmp * (std::sin(swayTime_ * 0.9f + 2.0f) + 0.6f * std::sin(swayTime_ * 1.9f));
+
+    float lookYaw = yaw_ + swayYaw_;
+    float lookPitch = pitch_ + swayPitch_;
     lookDir_ = {
-        std::sin(yaw_) * std::cos(pitch_),
-        std::sin(pitch_),
-        -std::cos(yaw_) * std::cos(pitch_)
+        std::sin(lookYaw) * std::cos(lookPitch),
+        std::sin(lookPitch),
+        -std::cos(lookYaw) * std::cos(lookPitch)
     };
 
     eyePos_ = { feetPos_.x, feetPos_.y + currentEyeHeight_ + bobOffsetY, feetPos_.z };

@@ -1,17 +1,34 @@
 #include "menu.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <vector>
 
 #include "raylib.h"
 
 namespace lf::ui {
 
 namespace {
-bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol, int fontSize = 19) {
+
+constexpr Color kPanelBg      {12, 16, 18, 232};
+constexpr Color kCardBg       {20, 26, 28, 235};
+constexpr Color kGold         {245, 198, 86, 255};
+constexpr Color kGoldDim      {168, 132, 54, 210};
+constexpr Color kBtnBase      {32, 42, 44, 240};
+constexpr Color kBtnHover     {48, 66, 68, 255};
+constexpr Color kBtnAccent    {124, 86, 28, 248};
+constexpr Color kBtnAccHover  {168, 118, 38, 255};
+constexpr Color kBtnDanger    {96, 30, 30, 242};
+constexpr Color kBtnDangHover {148, 44, 42, 255};
+constexpr Color kGreenOk      {86, 214, 128, 255};
+constexpr Color kCyan         {88, 198, 232, 255};
+constexpr Color kMuted        {158, 170, 172, 230};
+
+bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol, int fontSize = 18, Color border = Color{140, 158, 158, 165}) {
     Vector2 m = GetMousePosition();
     bool hover = CheckCollisionPointRec(m, rect);
     DrawRectangleRec(rect, hover ? hoverCol : baseCol);
-    DrawRectangleLinesEx(rect, 2.0f, hover ? Color{255, 220, 110, 255} : Color{160, 175, 160, 180});
+    DrawRectangleLinesEx(rect, hover ? 2.0f : 1.0f, hover ? kGold : border);
     int tw = MeasureText(text, fontSize);
     DrawText(text,
              static_cast<int>(rect.x + (rect.width - tw) * 0.5f),
@@ -19,127 +36,586 @@ bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol,
              fontSize, RAYWHITE);
     return hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
+
+void DrawStatBar(int x, int y, int w, int h, float ratio, Color fill) {
+    ratio = std::clamp(ratio, 0.0f, 1.0f);
+    DrawRectangle(x, y, w, h, Color{34, 40, 42, 240});
+    DrawRectangle(x, y, static_cast<int>(w * ratio), h, fill);
+}
+
+bool DrawToggleRow(Rectangle rect, const char* label, bool value) {
+    const char* txt = value ? "ON" : "OFF";
+    DrawRectangleRec(rect, kCardBg);
+    DrawRectangleLinesEx(rect, 1.0f, Color{90, 108, 110, 160});
+    DrawText(label, static_cast<int>(rect.x + 14), static_cast<int>(rect.y + (rect.height - 16) * 0.5f), 16, RAYWHITE);
+    Rectangle btn{rect.x + rect.width - 84, rect.y + 5, 76, rect.height - 10};
+    return DrawButton(btn, txt, value ? Color{36, 108, 62, 245} : Color{76, 40, 38, 245},
+                      value ? Color{48, 142, 82, 255} : Color{112, 54, 52, 255}, 15, value ? kGreenOk : Color{180, 90, 86, 200});
+}
+
 } // namespace
 
 MenuAction MenuScreen::Draw(bool isPause,
                             lf::core::GameConfig& cfg,
-                            const lf::core::PlayerProfile& profile,
+                            lf::core::PlayerProfile& profile,
+                            lf::gameplay::Player& player,
+                            lf::gameplay::WeaponSystem& weapons,
                             const lf::world::Terrain& terrain,
                             const lf::gameplay::BotSystem& bots,
                             const lf::net::NetworkClient& net) {
     int w = GetScreenWidth();
     int h = GetScreenHeight();
 
-    DrawRectangle(0, 0, w, h, Color{8, 12, 10, static_cast<unsigned char>(isPause ? 160 : 120)});
+    // Cinematic dark vignette over live 3D rotating city view
+    DrawRectangle(0, 0, w, h, Color{6, 10, 12, static_cast<unsigned char>(isPause ? 175 : 128)});
+    DrawRectangle(0, 0, w, 58, Color{10, 14, 16, 240});
+    DrawRectangle(0, 58, w, 2, kGoldDim);
 
-    int panelW = std::min(380, w - 36);
-    int panelH = 492;
-    int px = 36;
-    int py = std::max(24, h / 2 - panelH / 2);
-    DrawRectangle(px, py, panelW, panelH, Color{14, 20, 16, 220});
-    DrawRectangleLines(px, py, panelW, panelH, Color{225, 190, 95, 220});
+    // Top AAA header bar
+    DrawText("LINIA FRONTA", 24, 14, 28, kGold);
+    DrawText("AAA TACTICAL EDITION  |  C++20", 242, 23, 14, kMuted);
 
-    DrawText("LINIA FRONTA", px + 24, py + 20, 30, Color{255, 212, 96, 255});
-    DrawText(isPause ? "PAUSED  |  C++ STAGE 7" : "NATIVE C++  |  STAGE 7",
-             px + 24, py + 56, 15, Color{185, 210, 185, 255});
+    const char* status = TextFormat("MAP: %s   |   SCORE: %d   |   $%d   |   ARSENAL: %d/44",
+                                    terrain.GetCurrentMapInfo().displayName,
+                                    weapons.GetScore(),
+                                    player.GetCredits(),
+                                    static_cast<int>(profile.ownedWeapons.size()));
+    int sw = MeasureText(status, 15);
+    DrawText(status, std::max(490, w - sw - 24), 22, 15, RAYWHITE);
 
-    float bx = static_cast<float>(px + 24);
-    float bw = static_cast<float>(panelW - 48);
-    float bh = 42.0f;
-    Color colNormal = Color{38, 52, 42, 240};
-    Color colHover = Color{58, 82, 62, 255};
-    Color colAccent = Color{118, 84, 30, 245};
-    Color colAccentHover = Color{158, 114, 42, 255};
+    // Subtle bottom bar
+    DrawRectangle(0, h - 30, w, 30, Color{10, 14, 16, 225});
+    DrawText("ESC: Pause/Lobby  |  B: Shop  |  I: Inventory  |  E: Vehicle  |  G: FPV Drone  |  R: Reload  |  V: 1P/3P",
+             20, h - 22, 13, kMuted);
 
-    if (page_ == SubPage::Main) {
-        if (DrawButton({bx, static_cast<float>(py + 92), bw, bh},
-                       isPause ? "RESUME" : "PLAY", colAccent, colAccentHover, 21)) {
-            return MenuAction::StartOrResume;
-        }
-        if (DrawButton({bx, static_cast<float>(py + 144), bw, bh},
-                       TextFormat("MODE: %s", bots.GetModeName()), colNormal, colHover, 18)) {
-            return MenuAction::CycleMode;
-        }
-        if (DrawButton({bx, static_cast<float>(py + 196), bw, bh},
-                       TextFormat("MAP: %s", terrain.GetMapId().c_str()), colNormal, colHover, 18)) {
-            return MenuAction::CycleMap;
-        }
-        if (DrawButton({bx, static_cast<float>(py + 248), bw, bh},
-                       TextFormat("NET: %s", net.GetModeLabel()), colNormal, colHover, 17)) {
-            return MenuAction::ToggleOnline;
-        }
-        if (DrawButton({bx, static_cast<float>(py + 300), bw, bh},
-                       "STATS & ACHIEVEMENTS", colNormal, colHover, 17)) {
-            page_ = SubPage::Stats;
-        }
-        if (DrawButton({bx, static_cast<float>(py + 352), bw, bh},
-                       "SETTINGS", colNormal, colHover, 18)) {
-            page_ = SubPage::Settings;
-        }
-        if (DrawButton({bx, static_cast<float>(py + 404), bw, bh},
-                       "EXIT", Color{84, 32, 30, 240}, Color{130, 46, 42, 255}, 18)) {
-            return MenuAction::ExitGame;
-        }
-        DrawText("ESC: Pause/Menu | TAB: Mouse lock", px + 24, py + 458, 13, LIGHTGRAY);
-    } else if (page_ == SubPage::Settings) {
-        DrawText("SETTINGS", px + 24, py + 94, 22, Color{255, 212, 96, 255});
+    MenuAction action = MenuAction::None;
+    switch (page_) {
+        case MenuPage::Main:      action = DrawMainPage(isPause, terrain, bots, net, profile); break;
+        case MenuPage::Maps:      action = DrawMapsPage(terrain); break;
+        case MenuPage::Shop:      action = DrawShopPage(profile, player, weapons); break;
+        case MenuPage::Inventory: action = DrawInventoryPage(profile, player, weapons); break;
+        case MenuPage::Settings:  action = DrawSettingsPage(cfg, net); break;
+        case MenuPage::Stats:     action = DrawStatsPage(profile, weapons); break;
+    }
+    return action;
+}
 
-        DrawText(TextFormat("Volume: %.0f%%", cfg.masterVolume * 100.0f), px + 24, py + 138, 17, RAYWHITE);
-        if (DrawButton({bx, static_cast<float>(py + 164), 64.0f, 36.0f}, "-", colNormal, colHover, 22)) {
-            cfg.masterVolume = std::max(0.0f, cfg.masterVolume - 0.1f);
+MenuAction MenuScreen::DrawMainPage(bool isPause,
+                                    const lf::world::Terrain& terrain,
+                                    const lf::gameplay::BotSystem& bots,
+                                    const lf::net::NetworkClient& net,
+                                    const lf::core::PlayerProfile& profile) {
+    int h = GetScreenHeight();
+    int panelW = 360;
+    int px = 28;
+    int py = std::max(74, (h - 540) / 2);
+
+    DrawRectangle(px, py, panelW, 536, kPanelBg);
+    DrawRectangleLines(px, py, panelW, 536, kGoldDim);
+
+    DrawText(isPause ? "MATCH PAUSED" : "COMMAND LOBBY", px + 22, py + 18, 22, kGold);
+    DrawText(TextFormat("ACTIVE MAP: %s  (%s)", terrain.GetCurrentMapInfo().displayName, terrain.GetCurrentMapInfo().sizeLabel),
+             px + 22, py + 46, 13, kMuted);
+
+    float bx = static_cast<float>(px + 22);
+    float bw = static_cast<float>(panelW - 44);
+    float y = static_cast<float>(py + 76);
+
+    if (DrawButton({bx, y, bw, 44}, isPause ? "RESUME BATTLE" : "DEPLOY / PLAY", kBtnAccent, kBtnAccHover, 20, kGold)) {
+        return MenuAction::StartOrResume;
+    }
+    y += 52;
+    if (DrawButton({bx, y, bw, 38}, TextFormat("MODE: %s", bots.GetModeName()), kBtnBase, kBtnHover, 17)) {
+        return MenuAction::CycleMode;
+    }
+    y += 45;
+    if (DrawButton({bx, y, bw, 38}, TextFormat("SELECT MAP (%s)", terrain.GetCurrentMapInfo().displayName), kBtnBase, kBtnHover, 17)) {
+        page_ = MenuPage::Maps;
+    }
+    y += 45;
+    if (DrawButton({bx, y, bw, 38}, TextFormat("WEAPON SHOP (44 | %d OWNED)", static_cast<int>(profile.ownedWeapons.size())), kBtnBase, kBtnHover, 16)) {
+        page_ = MenuPage::Shop;
+    }
+    y += 45;
+    if (DrawButton({bx, y, bw, 38}, "INVENTORY / LOADOUT", kBtnBase, kBtnHover, 17)) {
+        page_ = MenuPage::Inventory;
+    }
+    y += 45;
+    if (DrawButton({bx, y, bw, 38}, "SETTINGS (60FPS / CONTROLS / HUD)", kBtnBase, kBtnHover, 15)) {
+        page_ = MenuPage::Settings;
+    }
+    y += 45;
+    if (DrawButton({bx, y, bw, 38}, "STATS & ACHIEVEMENTS", kBtnBase, kBtnHover, 17)) {
+        page_ = MenuPage::Stats;
+    }
+    y += 45;
+    if (DrawButton({bx, y, bw, 38}, TextFormat("NET: %s", net.GetModeLabel()), kBtnBase, kBtnHover, 16)) {
+        return MenuAction::ToggleOnline;
+    }
+    y += 48;
+    if (isPause) {
+        if (DrawButton({bx, y, bw, 38}, "RETURN TO LOBBY", Color{74, 58, 30, 240}, Color{112, 86, 42, 255}, 17)) {
+            page_ = MenuPage::Main;
+            return MenuAction::ReturnToLobby;
         }
-        if (DrawButton({bx + bw - 64.0f, static_cast<float>(py + 164), 64.0f, 36.0f}, "+", colNormal, colHover, 22)) {
-            cfg.masterVolume = std::min(1.0f, cfg.masterVolume + 0.1f);
-        }
-        DrawRectangle(static_cast<int>(bx + 76), py + 176, static_cast<int>(bw - 152), 12, Color{40, 44, 40, 240});
-        DrawRectangle(static_cast<int>(bx + 76), py + 176, static_cast<int>((bw - 152) * cfg.masterVolume), 12, Color{95, 200, 110, 255});
+        y += 45;
+    }
+    if (DrawButton({bx, y, bw, 38}, "EXIT TO DESKTOP", kBtnDanger, kBtnDangHover, 17)) {
+        return MenuAction::ExitGame;
+    }
 
-        DrawText(TextFormat("Sensitivity: %.4f", cfg.mouseSensitivity), px + 24, py + 220, 17, RAYWHITE);
-        if (DrawButton({bx, static_cast<float>(py + 246), 64.0f, 36.0f}, "-", colNormal, colHover, 22)) {
-            cfg.mouseSensitivity = std::max(0.0008f, cfg.mouseSensitivity - 0.0005f);
-        }
-        if (DrawButton({bx + bw - 64.0f, static_cast<float>(py + 246), 64.0f, 36.0f}, "+", colNormal, colHover, 22)) {
-            cfg.mouseSensitivity = std::min(0.010f, cfg.mouseSensitivity + 0.0005f);
-        }
+    // Right-side tactical briefing card
+    int w = GetScreenWidth();
+    if (w > 860) {
+        int cw = 370;
+        int cx = w - cw - 28;
+        int cy = py;
+        const auto& info = terrain.GetCurrentMapInfo();
+        DrawRectangle(cx, cy, cw, 210, kPanelBg);
+        DrawRectangleLines(cx, cy, cw, 210, Color{88, 108, 110, 170});
+        DrawText(info.displayName, cx + 20, cy + 16, 24, kGold);
+        DrawText(info.region, cx + 20, cy + 44, 14, kCyan);
+        DrawText(TextFormat("Scale: %s", info.sizeLabel), cx + 20, cy + 72, 15, RAYWHITE);
+        DrawText("Key Landmarks:", cx + 20, cy + 98, 14, kMuted);
+        DrawText(info.landmarks, cx + 20, cy + 118, 13, RAYWHITE);
+        DrawText(TextFormat("LOD Detail Budget:"), cx + 20, cy + 148, 13, kMuted);
+        DrawText(TextFormat("Buildings %dK | Vehicles %dK | World %dK",
+                            info.buildingDetailBudget / 1000,
+                            info.vehicleDetailBudget / 1000,
+                            info.worldDetailBudget / 1000),
+                 cx + 20, cy + 168, 14, kGreenOk);
+    }
 
-        if (DrawButton({bx, static_cast<float>(py + 300), bw, 38.0f},
-                       cfg.lowGraphics ? "Graphics: LOW" : "Graphics: HIGH", colNormal, colHover, 17)) {
-            cfg.lowGraphics = !cfg.lowGraphics;
-        }
+    return MenuAction::None;
+}
 
-        DrawText(TextFormat("Broker: %s", net.GetStatus().brokerUrl.c_str()), px + 24, py + 356, 12, LIGHTGRAY);
-        DrawText(TextFormat("Topic: %s  Room: %s", net.GetStatus().topicPrefix.c_str(), net.GetStatus().roomCode.c_str()),
-                 px + 24, py + 374, 12, LIGHTGRAY);
+MenuAction MenuScreen::DrawMapsPage(const lf::world::Terrain& terrain) {
+    int w = GetScreenWidth();
+    int h = GetScreenHeight();
+    int panelW = std::min(1080, w - 56);
+    int panelH = std::min(520, h - 130);
+    int px = (w - panelW) / 2;
+    int py = std::max(72, (h - panelH) / 2);
 
-        if (DrawButton({bx, static_cast<float>(py + 412), bw, 42.0f},
-                       "BACK", colAccent, colAccentHover, 19)) {
-            page_ = SubPage::Main;
-        }
-    } else {
-        DrawText("STATS & ACHIEVEMENTS", px + 24, py + 94, 20, Color{255, 212, 96, 255});
-        DrawText(TextFormat("Kills: %d   Deaths: %d", profile.totalKills, profile.totalDeaths), px + 24, py + 132, 16, RAYWHITE);
-        DrawText(TextFormat("Headshots: %d   Hits: %d", profile.totalHeadshots, profile.totalHits), px + 24, py + 158, 16, RAYWHITE);
-        DrawText(TextFormat("Best Wave: %d   Credits: $%d", profile.bestWave, profile.savedCredits), px + 24, py + 184, 16, RAYWHITE);
-        DrawText(TextFormat("Explosive/FPV Kills: %d", profile.totalExplosiveKills), px + 24, py + 210, 16, RAYWHITE);
+    DrawRectangle(px, py, panelW, panelH, kPanelBg);
+    DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
-        auto drawAch = [&](int y, const char* label, bool unlocked) {
-            Color c = unlocked ? Color{110, 235, 125, 255} : Color{130, 130, 130, 200};
-            DrawText(unlocked ? "[OK]" : "[  ]", px + 24, y, 15, c);
-            DrawText(label, px + 72, y, 15, unlocked ? RAYWHITE : Color{150, 150, 150, 210});
-        };
+    DrawText("SELECT THEATER OF OPERATIONS", px + 26, py + 20, 24, kGold);
+    if (DrawButton({static_cast<float>(px + panelW - 140), static_cast<float>(py + 16), 114, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+        page_ = MenuPage::Main;
+    }
 
-        drawAch(py + 250, "First Blood (1 kill)", profile.achFirstBlood);
-        drawAch(py + 276, "Sharpshooter (5 headshots)", profile.achSharpshooter);
-        drawAch(py + 302, "Veteran (25 kills)", profile.achVeteran);
-        drawAch(py + 328, "Wave Survivor (Wave 3+)", profile.achSurvivor);
-        drawAch(py + 354, "Drone Pilot (1 blast kill)", profile.achDronePilot);
-        drawAch(py + 380, "Quartermaster ($500+)", profile.achQuartermaster);
+    const auto& maps = lf::world::Terrain::GetAvailableMaps();
+    int gap = 18;
+    int cardW = (panelW - 52 - gap * 2) / 3;
+    int cardH = panelH - 96;
 
-        if (DrawButton({bx, static_cast<float>(py + 418), bw, 42.0f},
-                       "BACK", colAccent, colAccentHover, 19)) {
-            page_ = SubPage::Main;
+    for (int i = 0; i < 3 && i < static_cast<int>(maps.size()); ++i) {
+        const auto& m = maps[i];
+        int cx = px + 26 + i * (cardW + gap);
+        int cy = py + 72;
+        bool active = (terrain.GetMapId() == m.id);
+
+        DrawRectangle(cx, cy, cardW, cardH, active ? Color{28, 38, 36, 245} : kCardBg);
+        DrawRectangleLines(cx, cy, cardW, cardH, active ? kGold : Color{90, 108, 110, 170});
+
+        // Stylized tactical map header graphic
+        Color skyTone = (i == 0) ? Color{68, 76, 82, 255} : (i == 1 ? Color{54, 86, 108, 255} : Color{78, 74, 68, 255});
+        DrawRectangle(cx + 12, cy + 12, cardW - 24, 128, skyTone);
+        // Silhouette skyline
+        DrawRectangle(cx + 26, cy + 84, 36, 56, Color{34, 38, 40, 255});
+        DrawRectangle(cx + 68, cy + 62, 42, 78, Color{28, 32, 34, 255});
+        DrawRectangle(cx + 118, cy + 92, 54, 48, Color{42, 42, 40, 255});
+        DrawRectangle(cx + cardW - 68, cy + 44, 12, 96, Color{36, 34, 34, 255}); // smokestack
+        DrawRectangle(cx + cardW - 68, cy + 48, 12, 6, Color{188, 56, 48, 255});
+        if (i == 1) DrawRectangle(cx + 12, cy + 122, cardW - 24, 18, Color{36, 98, 138, 255}); // Azov Sea
+        if (i == 0) DrawRectangle(cx + cardW / 2 - 12, cy + 12, 24, 128, Color{46, 94, 118, 200}); // Bakhmutka River
+
+        DrawText(m.displayName, cx + 16, cy + 152, 24, active ? kGold : RAYWHITE);
+        DrawText(m.region, cx + 16, cy + 180, 14, kCyan);
+        DrawText(TextFormat("Scale: %s", m.sizeLabel), cx + 16, cy + 206, 15, RAYWHITE);
+        DrawText("Landmarks:", cx + 16, cy + 234, 13, kMuted);
+        DrawText(m.landmarks, cx + 16, cy + 252, 13, RAYWHITE);
+
+        DrawText(TextFormat("Buildings: %dK detail", m.buildingDetailBudget / 1000), cx + 16, cy + 292, 13, kGreenOk);
+        DrawText(TextFormat("Vehicles:  %dK detail", m.vehicleDetailBudget / 1000), cx + 16, cy + 312, 13, kGreenOk);
+        DrawText(TextFormat("World:     %dK detail", m.worldDetailBudget / 1000), cx + 16, cy + 332, 13, kGreenOk);
+
+        Rectangle btn{static_cast<float>(cx + 16), static_cast<float>(cy + cardH - 52), static_cast<float>(cardW - 32), 38};
+        if (DrawButton(btn, active ? "SELECTED" : "SELECT MAP",
+                       active ? kBtnAccent : kBtnBase, kBtnAccHover, 16, active ? kGold : Color{120, 140, 142, 180})) {
+            pendingMapId_ = m.id;
+            page_ = MenuPage::Main;
+            return MenuAction::SelectMap;
         }
     }
+    return MenuAction::None;
+}
+
+MenuAction MenuScreen::DrawShopPage(lf::core::PlayerProfile& profile,
+                                     lf::gameplay::Player& player,
+                                     lf::gameplay::WeaponSystem& weapons) {
+    int w = GetScreenWidth();
+    int h = GetScreenHeight();
+    int panelW = std::min(1120, w - 48);
+    int panelH = std::min(560, h - 120);
+    int px = (w - panelW) / 2;
+    int py = std::max(68, (h - panelH) / 2);
+
+    DrawRectangle(px, py, panelW, panelH, kPanelBg);
+    DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
+
+    DrawText(TextFormat("ARSENAL SHOP  |  44 WEAPONS  |  CREDITS: $%d", player.GetCredits()), px + 24, py + 18, 22, kGold);
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+        page_ = MenuPage::Main;
+    }
+
+    // Category tabs
+    const char* cats[7] = {"AR (10)", "SMG (7)", "SG (5)", "SNP (8)", "LMG (5)", "PST (5)", "AT (4)"};
+    float tx = static_cast<float>(px + 24);
+    float tw = static_cast<float>((panelW - 48 - 6 * 6) / 7);
+    for (int i = 0; i < 7; ++i) {
+        bool act = (shopCategory_ == i);
+        if (DrawButton({tx + i * (tw + 6), static_cast<float>(py + 60), tw, 32},
+                       cats[i], act ? kBtnAccent : kBtnBase, act ? kBtnAccHover : kBtnHover, 14, act ? kGold : Color{110, 128, 130, 160})) {
+            shopCategory_ = i;
+            shopScroll_ = 0;
+        }
+    }
+
+    // Gather weapons in selected category
+    std::vector<const lf::gameplay::WeaponDef*> list;
+    for (const auto& d : weapons.GetCatalog()) {
+        if (static_cast<int>(d.category) == shopCategory_) list.push_back(&d);
+    }
+
+    constexpr int cols = 2;
+    constexpr int rows = 3;
+    constexpr int perPage = cols * rows;
+    int totalPages = std::max(1, (static_cast<int>(list.size()) + perPage - 1) / perPage);
+    shopScroll_ = std::clamp(shopScroll_, 0, totalPages - 1);
+
+    int gap = 14;
+    int cardW = (panelW - 48 - gap) / cols;
+    int cardH = 122;
+    int startIdx = shopScroll_ * perPage;
+
+    for (int i = 0; i < perPage && startIdx + i < static_cast<int>(list.size()); ++i) {
+        const auto* d = list[startIdx + i];
+        int col = i % cols;
+        int row = i / cols;
+        int cx = px + 24 + col * (cardW + gap);
+        int cy = py + 106 + row * (cardH + gap);
+
+        bool owned = profile.OwnsWeapon(d->id);
+        int eqSlot = weapons.FindEquippedSlot(d->id);
+
+        DrawRectangle(cx, cy, cardW, cardH, kCardBg);
+        DrawRectangleLines(cx, cy, cardW, cardH, eqSlot >= 0 ? kGold : (owned ? kGreenOk : Color{86, 102, 104, 160}));
+
+        DrawText(d->name, cx + 14, cy + 10, 19, RAYWHITE);
+        const char* badge = eqSlot >= 0 ? TextFormat("SLOT %d", eqSlot + 1) : (owned ? "OWNED" : TextFormat("$%d", d->price));
+        Color badgeCol = eqSlot >= 0 ? kGold : (owned ? kGreenOk : kCyan);
+        int bw = MeasureText(badge, 16);
+        DrawText(badge, cx + cardW - bw - 14, cy + 12, 16, badgeCol);
+
+        DrawText(TextFormat("DMG %.0f   RPM %.0f   MAG %d/%d", d->damage * d->pellets, d->fireRate * 60.0f, d->magSize, d->maxReserve),
+                 cx + 14, cy + 36, 13, kMuted);
+
+        DrawText("DMG", cx + 14, cy + 58, 12, kMuted);
+        DrawStatBar(cx + 52, cy + 60, 140, 8, (d->damage * d->pellets) / 160.0f, Color{230, 124, 62, 255});
+        DrawText("SPD", cx + 14, cy + 74, 12, kMuted);
+        DrawStatBar(cx + 52, cy + 76, 140, 8, d->muzzleSpeed / 420.0f, kCyan);
+        DrawText("ROF", cx + 14, cy + 90, 12, kMuted);
+        DrawStatBar(cx + 52, cy + 92, 140, 8, d->fireRate / 18.0f, kGreenOk);
+
+        Rectangle actionBtn{static_cast<float>(cx + cardW - 150), static_cast<float>(cy + cardH - 42), 136, 30};
+        if (!owned) {
+            bool canBuy = (player.GetCredits() >= d->price);
+            if (DrawButton(actionBtn, TextFormat("BUY $%d", d->price),
+                           canBuy ? kBtnAccent : Color{48, 48, 50, 220},
+                           canBuy ? kBtnAccHover : Color{58, 58, 60, 220}, 14)) {
+                weapons.BuyWeapon(d->id, player, profile);
+            }
+        } else if (eqSlot < 0) {
+            if (DrawButton(actionBtn, "EQUIP TO ACTIVE", kBtnBase, kBtnHover, 13)) {
+                weapons.EquipWeaponToSlot(d->id, weapons.GetCurrentIndex(), profile);
+            }
+        } else {
+            DrawButton(actionBtn, "EQUIPPED", Color{36, 82, 54, 230}, Color{36, 82, 54, 230}, 13, kGreenOk);
+        }
+    }
+
+    // Pagination + quick supply row
+    int botY = py + panelH - 46;
+    if (DrawButton({static_cast<float>(px + 24), static_cast<float>(botY), 100, 32}, "< PREV", kBtnBase, kBtnHover, 14)) {
+        shopScroll_ = std::max(0, shopScroll_ - 1);
+    }
+    DrawText(TextFormat("Page %d / %d", shopScroll_ + 1, totalPages), px + 140, botY + 8, 15, RAYWHITE);
+    if (DrawButton({static_cast<float>(px + 230), static_cast<float>(botY), 100, 32}, "NEXT >", kBtnBase, kBtnHover, 14)) {
+        shopScroll_ = std::min(totalPages - 1, shopScroll_ + 1);
+    }
+
+    if (DrawButton({static_cast<float>(px + panelW - 356), static_cast<float>(botY), 160, 32}, "REFILL AMMO ($100)", kBtnBase, kBtnHover, 13)) {
+        if (player.SpendCredits(100)) { weapons.RefillAmmo(); profile.savedCredits = player.GetCredits(); }
+    }
+    if (DrawButton({static_cast<float>(px + panelW - 184), static_cast<float>(botY), 160, 32}, "MEDKIT ($120)", kBtnBase, kBtnHover, 13)) {
+        if (player.BuyMedicalSupplies()) { profile.savedCredits = player.GetCredits(); }
+    }
+    return MenuAction::None;
+}
+
+MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
+                                          lf::gameplay::Player& player,
+                                          lf::gameplay::WeaponSystem& weapons) {
+    int w = GetScreenWidth();
+    int h = GetScreenHeight();
+    int panelW = std::min(1080, w - 48);
+    int panelH = std::min(540, h - 120);
+    int px = (w - panelW) / 2;
+    int py = std::max(68, (h - panelH) / 2);
+
+    DrawRectangle(px, py, panelW, panelH, kPanelBg);
+    DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
+
+    DrawText("INVENTORY & LOADOUT (7 SLOTS)", px + 24, py + 18, 22, kGold);
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+        page_ = MenuPage::Main;
+    }
+
+    // Left column: 7 loadout slots
+    int leftW = 340;
+    DrawText("ACTIVE LOADOUT (Select slot to replace):", px + 24, py + 62, 14, kMuted);
+    for (int i = 0; i < 7; ++i) {
+        bool sel = (selectedSlot_ == i);
+        const auto& slot = weapons.GetSlot(i);
+        const char* name = slot.def ? slot.def->name : "Empty";
+        const char* cat = slot.def ? lf::gameplay::GetCategoryShortName(slot.def->category) : "-";
+        Rectangle r{static_cast<float>(px + 24), static_cast<float>(py + 88 + i * 54), static_cast<float>(leftW), 46};
+        if (DrawButton(r, TextFormat("[%d] %s  (%s)", i + 1, name, cat), sel ? kBtnAccent : kCardBg, kBtnHover, 15, sel ? kGold : Color{86, 102, 104, 160})) {
+            selectedSlot_ = i;
+        }
+    }
+
+    DrawText(TextFormat("Bandages: %d   Morphine: %d   Credits: $%d",
+                        player.GetBandages(), player.GetMorphine(), player.GetCredits()),
+             px + 24, py + panelH - 40, 15, kGreenOk);
+
+    // Right column: Owned weapons grid
+    int rx = px + 24 + leftW + 24;
+    int rw = panelW - 48 - leftW - 24;
+    DrawText(TextFormat("OWNED WEAPONS (%d / 44)  ->  Click to equip in Slot %d",
+                        static_cast<int>(profile.ownedWeapons.size()), selectedSlot_ + 1),
+             rx, py + 62, 14, kCyan);
+
+    int perPage = 8;
+    int totalPages = std::max(1, (static_cast<int>(profile.ownedWeapons.size()) + perPage - 1) / perPage);
+    invScroll_ = std::clamp(invScroll_, 0, totalPages - 1);
+    int start = invScroll_ * perPage;
+
+    for (int i = 0; i < perPage && start + i < static_cast<int>(profile.ownedWeapons.size()); ++i) {
+        const auto* d = weapons.FindWeaponDef(profile.ownedWeapons[start + i]);
+        if (!d) continue;
+        int col = i % 2;
+        int row = i / 2;
+        int cw = (rw - 12) / 2;
+        int cx = rx + col * (cw + 12);
+        int cy = py + 88 + row * 94;
+        int eqSlot = weapons.FindEquippedSlot(d->id);
+
+        DrawRectangle(cx, cy, cw, 84, kCardBg);
+        DrawRectangleLines(cx, cy, cw, 84, eqSlot >= 0 ? kGold : Color{86, 102, 104, 160});
+        DrawText(d->name, cx + 12, cy + 10, 18, RAYWHITE);
+        DrawText(TextFormat("%s | DMG %.0f | MAG %d", lf::gameplay::GetCategoryShortName(d->category), d->damage * d->pellets, d->magSize),
+                 cx + 12, cy + 34, 13, kMuted);
+
+        Rectangle eqBtn{static_cast<float>(cx + 12), static_cast<float>(cy + 52), static_cast<float>(cw - 24), 24};
+        if (DrawButton(eqBtn, eqSlot == selectedSlot_ ? "EQUIPPED HERE" : TextFormat("EQUIP TO SLOT %d", selectedSlot_ + 1),
+                       eqSlot == selectedSlot_ ? Color{36, 82, 54, 240} : kBtnBase, kBtnHover, 12)) {
+            weapons.EquipWeaponToSlot(d->id, selectedSlot_, profile);
+        }
+    }
+
+    int botY = py + panelH - 46;
+    if (DrawButton({static_cast<float>(rx), static_cast<float>(botY), 96, 32}, "< PREV", kBtnBase, kBtnHover, 14)) {
+        invScroll_ = std::max(0, invScroll_ - 1);
+    }
+    DrawText(TextFormat("Page %d / %d", invScroll_ + 1, totalPages), rx + 112, botY + 8, 15, RAYWHITE);
+    if (DrawButton({static_cast<float>(rx + 210), static_cast<float>(botY), 96, 32}, "NEXT >", kBtnBase, kBtnHover, 14)) {
+        invScroll_ = std::min(totalPages - 1, invScroll_ + 1);
+    }
+    return MenuAction::None;
+}
+
+MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net::NetworkClient& net) {
+    int w = GetScreenWidth();
+    int h = GetScreenHeight();
+    int panelW = std::min(880, w - 48);
+    int panelH = std::min(540, h - 120);
+    int px = (w - panelW) / 2;
+    int py = std::max(68, (h - panelH) / 2);
+
+    DrawRectangle(px, py, panelW, panelH, kPanelBg);
+    DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
+
+    DrawText("SETTINGS", px + 26, py + 18, 24, kGold);
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+        page_ = MenuPage::Main;
+        return MenuAction::ApplyGraphics;
+    }
+
+    // 4 clean tabs
+    const char* tabs[4] = {"GRAPHICS", "AUDIO", "CONTROLS", "HUD & GAMEPLAY"};
+    float tw = static_cast<float>((panelW - 52 - 18) / 4);
+    for (int i = 0; i < 4; ++i) {
+        bool act = (settingsTab_ == i);
+        if (DrawButton({static_cast<float>(px + 26 + i * (tw + 6)), static_cast<float>(py + 62), tw, 36},
+                       tabs[i], act ? kBtnAccent : kBtnBase, act ? kBtnAccHover : kBtnHover, 15, act ? kGold : Color{110, 128, 130, 160})) {
+            settingsTab_ = i;
+        }
+    }
+
+    float lx = static_cast<float>(px + 26);
+    float lw = static_cast<float>(panelW - 52);
+    float y = static_cast<float>(py + 116);
+    MenuAction ret = MenuAction::None;
+
+    if (settingsTab_ == 0) {
+        // Graphics
+        if (DrawButton({lx, y, lw, 40}, TextFormat("GRAPHICS PRESET:  %s  (click to cycle)", cfg.GetPresetName()), kBtnBase, kBtnHover, 16)) {
+            cfg.ApplyPreset((cfg.graphicsPreset + 1) % 5);
+            ret = MenuAction::ApplyGraphics;
+        }
+        y += 50;
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
+        DrawText(TextFormat("FPS Limit: %s", cfg.targetFps == 0 ? "UNCAPPED" : TextFormat("%d FPS", cfg.targetFps)),
+                 static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
+        if (DrawButton({lx + lw - 190, y + 5, 180, 30}, "CYCLE FPS LIMIT", kBtnBase, kBtnHover, 14)) {
+            static const int fpsOpts[] = {30, 60, 120, 144, 0};
+            int idx = 1;
+            for (int i = 0; i < 5; ++i) if (fpsOpts[i] == cfg.targetFps) idx = i;
+            cfg.targetFps = fpsOpts[(idx + 1) % 5];
+            ret = MenuAction::ApplyGraphics;
+        }
+        y += 50;
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
+        DrawText(TextFormat("Draw Distance: %.0f m", cfg.drawDistance), static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
+        if (DrawButton({lx + lw - 150, y + 5, 64, 30}, "-", kBtnBase, kBtnHover, 18)) cfg.drawDistance = std::max(250.0f, cfg.drawDistance - 60.0f);
+        if (DrawButton({lx + lw - 76,  y + 5, 64, 30}, "+", kBtnBase, kBtnHover, 18)) cfg.drawDistance = std::min(1500.0f, cfg.drawDistance + 60.0f);
+        y += 50;
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
+        DrawText(TextFormat("Field of View (FOV): %.0f deg", cfg.fov), static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
+        if (DrawButton({lx + lw - 150, y + 5, 64, 30}, "-", kBtnBase, kBtnHover, 18)) cfg.fov = std::max(60.0f, cfg.fov - 4.0f);
+        if (DrawButton({lx + lw - 76,  y + 5, 64, 30}, "+", kBtnBase, kBtnHover, 18)) cfg.fov = std::min(110.0f, cfg.fov + 4.0f);
+        y += 50;
+        if (DrawToggleRow({lx, y, lw, 38}, "Dynamic LOD (Recommended for 60 FPS)", cfg.dynamicLod)) cfg.dynamicLod = !cfg.dynamicLod;
+        y += 44;
+        if (DrawToggleRow({lx, y, lw, 38}, "Atmospheric Fog / Haze", cfg.fogEnabled)) cfg.fogEnabled = !cfg.fogEnabled;
+        y += 44;
+        if (DrawToggleRow({lx, y, lw, 38}, "Building Outlines / Shadows", cfg.shadowsEnabled)) cfg.shadowsEnabled = !cfg.shadowsEnabled;
+        y += 44;
+        if (DrawToggleRow({lx, y, lw, 38}, "Show FPS Counter", cfg.showFps)) cfg.showFps = !cfg.showFps;
+    } else if (settingsTab_ == 1) {
+        // Audio
+        auto volRow = [&](const char* name, float& val) {
+            DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 46, kCardBg);
+            DrawText(TextFormat("%s: %.0f%%", name, val * 100.0f), static_cast<int>(lx + 14), static_cast<int>(y + 14), 17, RAYWHITE);
+            DrawStatBar(static_cast<int>(lx + 240), static_cast<int>(y + 18), static_cast<int>(lw - 430), 10, val, kGreenOk);
+            if (DrawButton({lx + lw - 156, y + 7, 68, 32}, "-", kBtnBase, kBtnHover, 20)) val = std::max(0.0f, val - 0.1f);
+            if (DrawButton({lx + lw - 78,  y + 7, 68, 32}, "+", kBtnBase, kBtnHover, 20)) val = std::min(1.0f, val + 0.1f);
+            y += 60;
+        };
+        volRow("Master Volume", cfg.masterVolume);
+        volRow("Gunshots / SFX", cfg.sfxVolume);
+        volRow("Ambient / Wind", cfg.ambientVolume);
+        DrawText(TextFormat("Network Broker: %s  |  Topic: %s", net.GetStatus().brokerUrl.c_str(), net.GetStatus().topicPrefix.c_str()),
+                 static_cast<int>(lx), static_cast<int>(y + 20), 13, kMuted);
+    } else if (settingsTab_ == 2) {
+        // Controls
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
+        DrawText(TextFormat("Mouse Sensitivity: %.4f", cfg.mouseSensitivity), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
+        if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.mouseSensitivity = std::max(0.0005f, cfg.mouseSensitivity - 0.0005f);
+        if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.mouseSensitivity = std::min(0.015f, cfg.mouseSensitivity + 0.0005f);
+        y += 54;
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
+        DrawText(TextFormat("ADS Sensitivity Multiplier: %.2fx", cfg.adsSensitivity), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
+        if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.adsSensitivity = std::max(0.15f, cfg.adsSensitivity - 0.05f);
+        if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.adsSensitivity = std::min(1.50f, cfg.adsSensitivity + 0.05f);
+        y += 54;
+        if (DrawToggleRow({lx, y, lw, 40}, "Invert Y Axis", cfg.invertY)) cfg.invertY = !cfg.invertY;
+        y += 48;
+        if (DrawToggleRow({lx, y, lw, 40}, "Auto-Sprint", cfg.autoSprint)) cfg.autoSprint = !cfg.autoSprint;
+        y += 48;
+        if (DrawToggleRow({lx, y, lw, 40}, "Toggle ADS (Instead of Hold)", cfg.toggleAds)) cfg.toggleAds = !cfg.toggleAds;
+        y += 48;
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
+        DrawText(TextFormat("Mobile Touch Controls Scale: %.1fx", cfg.touchScale), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
+        if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.touchScale = std::max(0.6f, cfg.touchScale - 0.1f);
+        if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.touchScale = std::min(1.5f, cfg.touchScale + 0.1f);
+    } else {
+        // HUD & Gameplay
+        const char* styles[4] = {"CROSS", "DOT", "CIRCLE", "TACTICAL"};
+        const char* colors[5] = {"GREEN", "CYAN", "AMBER", "RED", "WHITE"};
+        if (DrawButton({lx, y, lw, 42}, TextFormat("Crosshair Style: %s", styles[cfg.crosshairStyle % 4]), kBtnBase, kBtnHover, 16)) {
+            cfg.crosshairStyle = (cfg.crosshairStyle + 1) % 4;
+        }
+        y += 52;
+        if (DrawButton({lx, y, lw, 42}, TextFormat("Crosshair Color: %s", colors[cfg.crosshairColor % 5]), kBtnBase, kBtnHover, 16)) {
+            cfg.crosshairColor = (cfg.crosshairColor + 1) % 5;
+        }
+        y += 52;
+        if (DrawToggleRow({lx, y, lw, 40}, "Show Tactical Minimap", cfg.showMinimap)) cfg.showMinimap = !cfg.showMinimap;
+        y += 48;
+        if (DrawToggleRow({lx, y, lw, 40}, "Show Killfeed", cfg.showKillfeed)) cfg.showKillfeed = !cfg.showKillfeed;
+        y += 48;
+        if (DrawToggleRow({lx, y, lw, 40}, "Show Damage & Score Popups", cfg.showDamageNumbers)) cfg.showDamageNumbers = !cfg.showDamageNumbers;
+        y += 48;
+        if (DrawToggleRow({lx, y, lw, 40}, "Show Detail / LOD Telemetry Overlay", cfg.showTelemetry)) cfg.showTelemetry = !cfg.showTelemetry;
+    }
+
+    return ret;
+}
+
+MenuAction MenuScreen::DrawStatsPage(const lf::core::PlayerProfile& profile, const lf::gameplay::WeaponSystem& weapons) {
+    int w = GetScreenWidth();
+    int h = GetScreenHeight();
+    int panelW = std::min(820, w - 48);
+    int panelH = std::min(510, h - 120);
+    int px = (w - panelW) / 2;
+    int py = std::max(68, (h - panelH) / 2);
+
+    DrawRectangle(px, py, panelW, panelH, kPanelBg);
+    DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
+
+    DrawText("CAREER STATS & ACHIEVEMENTS", px + 26, py + 18, 22, kGold);
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+        page_ = MenuPage::Main;
+    }
+
+    float kd = profile.totalDeaths > 0 ? static_cast<float>(profile.totalKills) / profile.totalDeaths : static_cast<float>(profile.totalKills);
+    DrawRectangle(px + 26, py + 68, panelW - 52, 108, kCardBg);
+    DrawText(TextFormat("Kills: %d      Deaths: %d      K/D: %.2f", profile.totalKills, profile.totalDeaths, kd), px + 44, py + 84, 18, RAYWHITE);
+    DrawText(TextFormat("Total Score: %d      Best Streak: %d      Matches: %d", profile.totalScore, std::max(profile.bestStreak, weapons.GetBestStreak()), profile.matchesPlayed), px + 44, py + 114, 17, kCyan);
+    DrawText(TextFormat("Headshots: %d      Credits: $%d      Owned Weapons: %d/44", profile.totalHeadshots, profile.savedCredits, static_cast<int>(profile.ownedWeapons.size())), px + 44, py + 142, 16, kGreenOk);
+
+    auto drawAch = [&](int x, int y, const char* label, bool unlocked) {
+        Color c = unlocked ? kGreenOk : Color{110, 118, 120, 180};
+        DrawRectangle(x, y, 360, 32, Color{22, 28, 30, 230});
+        DrawRectangleLines(x, y, 360, 32, c);
+        DrawText(unlocked ? "[OK]" : "[  ]", x + 10, y + 8, 14, c);
+        DrawText(label, x + 56, y + 8, 14, unlocked ? RAYWHITE : kMuted);
+    };
+
+    int ay = py + 198;
+    drawAch(px + 26,  ay,       "First Blood (1 kill)",         profile.achFirstBlood);
+    drawAch(px + 414, ay,       "Sharpshooter (5 headshots)",   profile.achSharpshooter);
+    drawAch(px + 26,  ay + 44,  "Veteran (25 kills)",           profile.achVeteran);
+    drawAch(px + 414, ay + 44,  "Legend (100 kills)",           profile.achLegend);
+    drawAch(px + 26,  ay + 88,  "Wave Survivor (Wave 3+)",      profile.achSurvivor);
+    drawAch(px + 414, ay + 88,  "Drone Pilot (1 blast kill)",   profile.achDronePilot);
+    drawAch(px + 26,  ay + 132, "Quartermaster ($1000+)",       profile.achQuartermaster);
+    drawAch(px + 414, ay + 132, "Arsenal Master (12 weapons)",  profile.achArsenalMaster);
+    drawAch(px + 26,  ay + 176, "Collector (25+ weapons)",      profile.achCollector);
 
     return MenuAction::None;
 }
