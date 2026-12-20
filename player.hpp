@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include "raylib.h"
 #include "terrain.hpp"
 
@@ -11,6 +12,21 @@ enum class Stance {
     Prone
 };
 
+// Частина тіла, у яку влучила куля (для медичної системи)
+enum class BodyPart {
+    Head,
+    Torso,
+    Arms,
+    Legs
+};
+
+// Що гравець зараз застосовує на собі
+enum class Treatment {
+    None,
+    Bandage,
+    Morphine
+};
+
 class Player {
 public:
     Player();
@@ -18,12 +34,24 @@ public:
     void Respawn(const lf::world::Terrain& terrain);
     void Update(float dt, const lf::world::Terrain& terrain, float sensitivity);
     void ApplyRecoil(float pitchKick, float yawKick);
-    void TakeDamage(float amount);
+    void TakeDamage(float amount, BodyPart part = BodyPart::Torso);
+    void TakeFallDamage(float amount);
     void Heal(float amount);
     void SetPosition(Vector3 pos) { feetPos_ = pos; }
     void SetCursorLocked(bool locked);
     void AddCredits(int amount) { credits_ += amount; }
     bool SpendCredits(int amount);
+
+    // Етап 8: медична система (кровотеча, бинти, морфін, поранення ніг)
+    void StartTreatment(Treatment t);
+    void CancelTreatment();
+    bool BuyMedicalSupplies();
+
+    // Етап 10: придушення вогнем, хитання зброї, затримка дихання
+    void AddSuppression(float amount) { suppression_ = std::min(1.0f, suppression_ + amount); }
+    float GetSuppression() const { return suppression_; }
+    float GetBreath() const { return breath_; }
+    bool IsHoldingBreath() const { return holdingBreath_; }
 
     const Camera3D& GetCamera() const { return camera_; }
     Vector3 GetPosition() const { return feetPos_; }
@@ -45,6 +73,17 @@ public:
     bool IsCursorLocked() const { return cursorLocked_; }
     bool IsSprinting() const { return sprinting_; }
     bool IsDead() const { return health_ <= 0.0f; }
+
+    float GetBleedRate() const { return bleedRate_; }
+    bool IsBleeding() const { return bleedRate_ > 0.01f; }
+    bool HasLegWound() const { return legWound_; }
+    bool IsLimping() const { return legWound_ && morphineTimer_ <= 0.0f; }
+    float GetMorphineTimer() const { return morphineTimer_; }
+    int GetBandages() const { return bandages_; }
+    int GetMorphine() const { return morphine_; }
+    bool IsTreating() const { return treatment_ != Treatment::None; }
+    Treatment GetTreatment() const { return treatment_; }
+    float GetTreatProgress() const { return treatDuration_ > 0.0f ? 1.0f - treatTimer_ / treatDuration_ : 0.0f; }
 
 private:
     Vector3 feetPos_{0.0f, 0.0f, 38.0f};
@@ -74,6 +113,26 @@ private:
     float damageFlash_ = 0.0f;
     int credits_ = 250;
     int deaths_ = 0;
+
+    // Етап 8: медичний стан
+    float bleedRate_ = 0.0f;      // втрата HP за секунду
+    bool legWound_ = false;       // поранена нога: кульгання, немає спринту
+    float morphineTimer_ = 0.0f;  // дія морфіну (прибирає кульгання)
+    float sinceDamage_ = 99.0f;   // секунди без шкоди (для регенерації)
+    int bandages_ = 3;
+    int morphine_ = 1;
+    Treatment treatment_ = Treatment::None;
+    float treatTimer_ = 0.0f;
+    float treatDuration_ = 0.0f;
+
+    // Етап 10
+    float suppression_ = 0.0f;
+    float breath_ = 4.0f;          // секунд затримки дихання
+    bool holdingBreath_ = false;
+    bool breathExhausted_ = false;
+    float swayTime_ = 0.0f;
+    float swayYaw_ = 0.0f;
+    float swayPitch_ = 0.0f;
 };
 
 } // namespace lf::gameplay

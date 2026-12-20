@@ -23,7 +23,7 @@ int main() {
     InitWindow(0, 0, "Linia Fronta");
 #else
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
-    InitWindow(cfg.width, cfg.height, "Linia Fronta (C++ Stage 7)");
+    InitWindow(cfg.width, cfg.height, "Linia Fronta (C++ Stage 11)");
 #endif
 
     SetExitKey(KEY_NULL);
@@ -156,6 +156,12 @@ int main() {
                     weapons.RefillAmmo();
                     audio.PlayReload();
                 }
+                if (IsKeyPressed(KEY_X)) weapons.CycleFireMode();
+                if (IsKeyPressed(KEY_LEFT_BRACKET)) weapons.AdjustZero(-1);
+                if (IsKeyPressed(KEY_RIGHT_BRACKET)) weapons.AdjustZero(1);
+                if (IsKeyPressed(KEY_N) && player.BuyMedicalSupplies()) {
+                    audio.PlayReload();
+                }
                 if (IsKeyPressed(KEY_T) && bots.GetMode() == lf::gameplay::GameMode::Train) {
                     weapons.ResetTargetsAndAmmo(terrain);
                 }
@@ -178,10 +184,10 @@ int main() {
 
             bots.Update(dt, terrain, player);
 
-            bool allowGun = !player.IsDead() && !vehicles.IsInVehicle() && !vehicles.IsInDrone() &&
+            bool allowGun = !player.IsDead() && !player.IsTreating() && !vehicles.IsInVehicle() && !vehicles.IsInDrone() &&
                             (player.IsCursorLocked() || IsKeyDown(KEY_F));
 #if defined(PLATFORM_ANDROID)
-            allowGun = !player.IsDead() && !vehicles.IsInVehicle() && !vehicles.IsInDrone();
+            allowGun = !player.IsDead() && !player.IsTreating() && !vehicles.IsInVehicle() && !vehicles.IsInDrone();
 #endif
             float recoilPitch = 0.0f;
             float recoilYaw = 0.0f;
@@ -214,6 +220,7 @@ int main() {
                 audio.PlayGunshot(pitch);
             }
             if (weapons.ConsumeReloadEvent()) audio.PlayReload();
+            if (weapons.ConsumeJamEvent()) audio.PlayHit(false);
             bool head = false;
             if (weapons.ConsumeHitEvent(head)) {
                 audio.PlayHit(head);

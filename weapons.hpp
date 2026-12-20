@@ -9,6 +9,8 @@
 
 namespace lf::gameplay {
 
+enum class FireMode { Semi = 0, Burst = 1, Auto = 2 };
+
 enum class HitZone {
     None,
     Legs,
@@ -35,12 +37,20 @@ struct WeaponDef {
     float blastRadius = 0.0f;
     Color bodyColor{};
     Vector3 viewScale{0.08f, 0.11f, 0.52f};
+    float drag = 0.001f;       // Етап 9: опір повітря, dv/dt = -drag * v^2 (1/м)
+    float defaultZero = 100.0f; // дистанція пристрілки за замовчуванням, м
+    float heatPerShot = 0.03f;  // Етап 10: нагрів за постріл (1.0 = перегрів)
+    int modeMask = 1;           // доступні режими: 1=Semi, 2=Burst, 4=Auto
 };
 
 struct WeaponSlot {
     const WeaponDef* def = nullptr;
     int ammoInMag = 0;
     int ammoReserve = 0;
+    float zeroRange = 100.0f;  // пристрілка прицілу, м
+    FireMode mode = FireMode::Semi;
+    float heat = 0.0f;
+    bool jammed = false;
 };
 
 struct Projectile {
@@ -52,6 +62,11 @@ struct Projectile {
     bool explosive = false;
     float blastRadius = 0.0f;
     bool active = false;
+    float muzzleSpeed = 1.0f;  // Етап 9: початкова швидкість (для втрати енергії)
+    float drag = 0.0f;
+    float travel = 0.0f;       // пройдена дистанція, м
+    int penetrations = 0;
+    int ignoreBox = -1;        // коробка, яку куля щойно пробила
 };
 
 struct ExplosionFx {
@@ -102,6 +117,15 @@ public:
 
     void SwitchTo(int index);
     void CycleWeapon(int delta);
+    void CycleFireMode();      // Етап 10: X
+    FireMode GetFireMode() const { return slots_[currentIndex_].mode; }
+    float GetHeat() const { return slots_[currentIndex_].heat; }
+    bool IsJammed() const { return slots_[currentIndex_].jammed; }
+    bool IsClearingJam() const { return jamClearTimer_ > 0.0f; }
+    bool ConsumeJamEvent() { bool v = jamEvent_; jamEvent_ = false; return v; }
+    void AdjustZero(int dir);  // Етап 9: [ / ] змінюють пристрілку
+    float GetZeroRange() const { return slots_[currentIndex_].zeroRange; }
+    float GetLastHitDistance() const { return lastHitDistance_; }
 
     int GetCurrentIndex() const { return currentIndex_; }
     const WeaponSlot& GetCurrentSlot() const { return slots_[currentIndex_]; }
@@ -150,6 +174,10 @@ private:
     bool reloadEvent_ = false;
     bool hitEvent_ = false;
     bool hitEventHead_ = false;
+    float lastHitDistance_ = 0.0f;
+    float jamClearTimer_ = 0.0f;
+    int burstLeft_ = 0;
+    bool jamEvent_ = false;
     int totalHits_ = 0;
     int totalKills_ = 0;
 };

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include <cstdint>
 #include <cstdlib>
 #include <utility>
@@ -98,22 +99,295 @@ void Terrain::GenerateLayout() {
 
     int nextGroupId = 1;
 
-    // Будинок із 4 окремими руйнівними стінами + дахом (падає, коли знесені всі стіни)
-    auto addDestructibleHouse = [&](float cx, float cz, float w, float d, float h, Color wallColor, Color roofColor) {
+    // ===== Етап 11: детальні будинки (вікна, підлога, меблі, поверхи зі сходами) =====
+    struct Opening {
+        float off;
+        float width;
+        std::vector<std::pair<float, float>> gaps;  // проміжки (низ, верх) відносно основи стіни
+    };
+
+    auto pushBox = [&](Vector3 c, Vector3 sz, Color col, bool roof, bool destr, float hp, int gid,
+                       bool structural, bool decor, unsigned char shape) {
+        WorldBox b;
+        b.center = c;
+        b.size = sz;
+        b.color = col;
+        b.isRoof = roof;
+        b.destructible = destr;
+        b.hp = hp;
+        b.maxHp = hp;
+        b.groupId = gid;
+        b.structural = structural;
+        b.decor = decor;
+        b.shape = shape;
+        boxes_.push_back(b);
+    };
+
+    // Стіна з прорізами (двері/вікна) вздовж X або Z. Над вікнами та під ними лишаються підвіконня й перемички.
+    auto addWall = [&](bool alongX, float fixedC, float centerAlong, float length, float baseY, float hgt,
+                       float thick, std::vector<Opening> ops, Color col, float hp, int gid,
+                       bool structural, bool glass) {
+        std::sort(ops.begin(), ops.end(), [](const Opening& a, const Opening& b) { return a.off < b.off; });
+        auto piece = [&](float a, float b, float y0, float y1) {
+            if (b - a < 0.05f || y1 - y0 < 0.05f) return;
+            float mid = (a + b) * 0.5f + centerAlong;
+            float ym = baseY + (y0 + y1) * 0.5f;
+            Vector3 c = alongX ? Vector3{mid, ym, fixedC} : Vector3{fixedC, ym, mid};
+            Vector3 sz = alongX ? Vector3{b - a, y1 - y0, thick} : Vector3{thick, y1 - y0, b - a};
+            pushBox(c, sz, col, false, true, hp, gid, structural, false, 0);
+        };
+        float cursor = -length * 0.5f;
+        for (auto& op : ops) {
+            float l = op.off - op.width * 0.5f;
+            float r = op.off + op.width * 0.5f;
+            piece(cursor, l, 0.0f, hgt);
+            std::sort(op.gaps.begin(), op.gaps.end());
+            float y = 0.0f;
+            for (const auto& g : op.gaps) {
+                piece(l, r, y, g.first);
+                y = g.second;
+                if (glass && g.first > 0.3f) {
+                    float mid = op.off + centerAlong;
+                    float ym = baseY + (g.first + g.second) * 0.5f;
+                    Vector3 c = alongX ? Vector3{mid, ym, fixedC} : Vector3{fixedC, ym, mid};
+                    Vector3 sz = alongX ? Vector3{op.width, g.second - g.first, 0.04f}
+                                        : Vector3{0.04f, g.second - g.first, op.width};
+                    pushBox(c, sz, Color{160, 205, 230, 70}, true, false, 1.0f, gid, false, true, 0);
+                }
+            }
+            piece(l, r, y, hgt);
+            cursor = r;
+        }
+        piece(cursor, length * 0.5f, 0.0f, hgt);
+    };
+
+    // Будинок: стіни з вікнами, підлога, перегородка, меблі, у міських будинках — кілька поверхів зі сходами
+    auto addDestructibleHouse = [&](float cx, float cz, float w, float d, float h, Color wallColor, Color roofColor, int variant) {
         float gy = GetHeightAt(cx, cz);
         float thick = 0.7f;
         int gid = nextGroupId++;
         float wallHp = (mapId_ == "city") ? 220.0f : 140.0f;
+        bool city = (mapId_ == "city");
 
-        // Передня/задня/ліва/права стіни (з невеликим проходом спереду)
-        boxes_.push_back({{cx, gy + h * 0.5f, cz - d * 0.5f}, {w, h, thick}, wallColor, false, true, false, wallHp, wallHp, gid});
-        boxes_.push_back({{cx - w * 0.5f, gy + h * 0.5f, cz}, {thick, h, d}, wallColor, false, true, false, wallHp, wallHp, gid});
-        boxes_.push_back({{cx + w * 0.5f, gy + h * 0.5f, cz}, {thick, h, d}, wallColor, false, true, false, wallHp, wallHp, gid});
-        boxes_.push_back({{cx - w * 0.28f, gy + h * 0.5f, cz + d * 0.5f}, {w * 0.44f, h, thick}, wallColor, false, true, false, wallHp, wallHp, gid});
-        boxes_.push_back({{cx + w * 0.28f, gy + h * 0.5f, cz + d * 0.5f}, {w * 0.44f, h, thick}, wallColor, false, true, false, wallHp, wallHp, gid});
+        int levels = city ? std::max(1, static_cast<int>(std::lround(h / 3.4f))) : 1;
+        float S = h / static_cast<float>(levels);
+        float inL = cx - w * 0.5f + thick * 0.5f;
+        float inR = cx + w * 0.5f - thick * 0.5f;
+        float inB = cz - d * 0.5f + thick * 0.5f;
+        float inF = cz + d * 0.5f - thick * 0.5f;
+        float floorTop = gy + 0.12f;
+        float px = cx - w * 0.05f;  // лінія перегородки між кімнатами
+
+        // Палітри для різноманітності
+        const Color bedding[] = {{70, 100, 150, 255}, {150, 60, 60, 255}, {80, 130, 90, 255}, {190, 170, 90, 255}};
+        const Color sofaCol[] = {{96, 84, 110, 255}, {110, 78, 60, 255}, {70, 96, 104, 255}};
+        Color wood{138, 100, 62, 255};
+        Color darkWood{92, 64, 42, 255};
+        Color woodFloor = (variant % 2 == 0) ? Color{156, 118, 76, 255} : Color{132, 100, 70, 255};
+
+        auto item = [&](float x, float z, float sx, float sy, float sz, float elev, float baseY, Color col,
+                        float hp = 40.0f, unsigned char shape = 0) {
+            pushBox({x, baseY + elev + sy * 0.5f, z}, {sx, sy, sz}, col, false, true, hp, gid, false, false, shape);
+        };
+        auto decorItem = [&](float x, float z, float sx, float sy, float sz, float elev, float baseY, Color col,
+                             unsigned char shape = 0) {
+            pushBox({x, baseY + elev + sy * 0.5f, z}, {sx, sy, sz}, col, true, false, 1.0f, gid, false, true, shape);
+        };
+
+        // --- Стіни ---
+        auto windowGaps = [&](float fromLevel) {
+            std::vector<std::pair<float, float>> g;
+            for (int l = static_cast<int>(fromLevel); l < levels; ++l) g.push_back({l * S + 0.95f, l * S + 2.15f});
+            return g;
+        };
+        // Передня стіна: двері + вікна по боках
+        {
+            Opening door{0.0f, 1.4f, {{0.0f, 2.2f}}};
+            for (const auto& g : windowGaps(1)) door.gaps.push_back(g);
+            std::vector<Opening> ops{door, {-w * 0.3f, 1.3f, windowGaps(0)}, {w * 0.3f, 1.3f, windowGaps(0)}};
+            addWall(true, cz + d * 0.5f, cx, w, gy, h, thick, ops, wallColor, wallHp, gid, true, true);
+        }
+        // Задня стіна
+        addWall(true, cz - d * 0.5f, cx, w, gy, h, thick,
+                {{-w * 0.25f, 1.3f, windowGaps(0)}, {w * 0.25f, 1.3f, windowGaps(0)}},
+                wallColor, wallHp, gid, true, true);
+        // Бокові стіни
+        addWall(false, cx - w * 0.5f, cz, d, gy, h, thick,
+                {{-d * 0.22f, 1.3f, windowGaps(0)}, {d * 0.22f, 1.3f, windowGaps(0)}},
+                wallColor, wallHp, gid, true, true);
+        addWall(false, cx + w * 0.5f, cz, d, gy, h, thick,
+                {{-d * 0.22f, 1.3f, windowGaps(0)}, {d * 0.22f, 1.3f, windowGaps(0)}},
+                wallColor, wallHp, gid, true, true);
 
         // Дах
-        boxes_.push_back({{cx, gy + h + 0.55f, cz}, {w + 1.0f, 1.1f, d + 1.0f}, roofColor, true, true, false, 180.0f, 180.0f, gid});
+        pushBox({cx, gy + h + 0.55f, cz}, {w + 1.0f, 1.1f, d + 1.0f}, roofColor, true, true, 180.0f, gid, false, false, 0);
+
+        // Стеля (світла, не заважає кулям)
+        pushBox({cx, gy + h - 0.03f, cz}, {w - thick, 0.05f, d - thick}, Color{232, 228, 216, 255}, true, false, 1.0f, gid, false, true, 0);
+
+        // --- Підлога першого поверху ---
+        pushBox({cx, gy + 0.06f, cz}, {w - thick, 0.12f, d - thick}, woodFloor, false, false, 999.0f, gid, false, false, 0);
+
+        // --- Перегородка між кімнатами (залишає передпокій біля дверей) ---
+        float partEnd = inF - 2.2f;
+        for (int l = 0; l < levels; ++l) {
+            float baseY = (l == 0) ? floorTop : gy + l * S;
+            float hgt = S - 0.2f - (l == 0 ? 0.12f : 0.0f);
+            addWall(false, px, (inB + partEnd) * 0.5f, partEnd - inB, baseY, hgt, 0.25f, {},
+                    Color{226, 219, 203, 255}, 90.0f, gid, false, false);
+        }
+
+        // --- Сходи та міжповерхові перекриття (міські багатоповерхівки) ---
+        for (int j = 0; j + 1 < levels; ++j) {
+            const int steps = 22;
+            float depth = std::min(0.28f, (inF - inB - 2.2f) / steps);
+            float run = depth * steps;
+            int col = j % 2;
+            bool fromFront = (j % 2 == 0);
+            float hx0 = inL + 0.1f + col * 1.45f;
+            float hx1 = hx0 + 1.3f;
+            // 1.2 м вільного майданчика перед першою сходинкою
+            float hz0 = fromFront ? inF - 1.2f - run : inB + 1.2f;
+            float hz1 = fromFront ? inF - 1.2f : inB + 1.2f + run;
+            float base = (j == 0) ? floorTop : gy + j * S;
+            float topY = gy + (j + 1) * S;
+            float rise = (topY - base) / steps;
+            for (int m = 0; m < steps; ++m) {
+                float zc = fromFront ? inF - 1.2f - depth * (m + 0.5f) : inB + 1.2f + depth * (m + 0.5f);
+                float hh = rise * (m + 1);
+                pushBox({(hx0 + hx1) * 0.5f, base + hh * 0.5f, zc}, {1.3f, hh, depth}, Color{150, 146, 138, 255},
+                        false, false, 999.0f, gid, false, false, 0);
+            }
+            auto slab = [&](float x0, float x1, float z0, float z1) {
+                if (x1 - x0 < 0.05f || z1 - z0 < 0.05f) return;
+                pushBox({(x0 + x1) * 0.5f, topY - 0.15f, (z0 + z1) * 0.5f}, {x1 - x0, 0.3f, z1 - z0},
+                        Color{158, 155, 148, 255}, false, false, 999.0f, gid, false, false, 0);
+            };
+            slab(inL, hx0, inB, inF);
+            slab(hx1, inR, inB, inF);
+            slab(hx0, hx1, inB, hz0);
+            slab(hx0, hx1, hz1, inF);
+        }
+
+        // --- Меблі ---
+        float rl = px + 0.2f;
+        float rr = inR;
+        auto chair = [&](float x, float z, float backDir, float baseY, Color col) {
+            item(x, z, 0.42f, 0.05f, 0.42f, 0.45f, baseY, col);
+            item(x, z + backDir * 0.19f, 0.42f, 0.45f, 0.05f, 0.5f, baseY, col);
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    item(x + sx * 0.18f, z + sz * 0.18f, 0.04f, 0.45f, 0.04f, 0.0f, baseY, darkWood, 20.0f);
+        };
+        auto bedroom = [&](float baseY, float xmin, float xmax, int vr) {
+            if (xmax - xmin < 3.2f) {
+                // Тісна кімната — склад: ящики та полиця
+                item(xmin + 0.5f, inB + 0.5f, 0.8f, 0.8f, 0.8f, 0.0f, baseY, Color{140, 106, 62, 255}, 60.0f);
+                item(xmin + 0.5f, inB + 1.4f, 0.7f, 0.55f, 0.7f, 0.0f, baseY, Color{132, 100, 58, 255}, 60.0f);
+                item(xmax - 0.25f, inB + 1.5f, 0.35f, 1.9f, 1.4f, 0.0f, baseY, darkWood, 55.0f);
+                return;
+            }
+            Color bed = bedding[vr % 4];
+            float bx = xmin + 0.75f;
+            item(bx, inB + 1.15f, 1.2f, 0.4f, 2.2f, 0.0f, baseY, wood, 60.0f);
+            item(bx, inB + 0.06f, 1.25f, 0.95f, 0.08f, 0.0f, baseY, darkWood, 50.0f);
+            item(bx, inB + 1.2f, 1.1f, 0.18f, 2.0f, 0.4f, baseY, Color{226, 226, 230, 255}, 30.0f);
+            item(bx, inB + 0.45f, 0.8f, 0.12f, 0.4f, 0.58f, baseY, Color{245, 245, 245, 255}, 20.0f);
+            item(bx, inB + 1.65f, 1.12f, 0.06f, 1.3f, 0.58f, baseY, bed, 20.0f);
+            item(xmin + 1.8f, inB + 0.3f, 0.45f, 0.5f, 0.45f, 0.0f, baseY, wood, 35.0f);
+            decorItem(xmin + 1.8f, inB + 0.3f, 0.14f, 0.26f, 0.14f, 0.5f, baseY, Color{255, 226, 150, 255});
+            item(xmax - 0.75f, inB + 0.4f, 1.3f, 2.0f, 0.6f, 0.0f, baseY, darkWood, 80.0f);
+            // письмовий стіл зі стільцем
+            float dx = xmax - 1.1f;
+            item(dx, inF - 0.5f, 1.3f, 0.05f, 0.65f, 0.72f, baseY, wood, 35.0f);
+            item(dx - 0.6f, inF - 0.5f, 0.05f, 0.72f, 0.6f, 0.0f, baseY, wood, 35.0f);
+            item(dx + 0.6f, inF - 0.5f, 0.05f, 0.72f, 0.6f, 0.0f, baseY, wood, 35.0f);
+            chair(dx, inF - 1.2f, 1.0f, baseY, darkWood);
+            // книжкова шафа з книжками
+            float sz0 = cz + 0.6f;
+            item(xmin + 0.2f, sz0, 0.35f, 1.9f, 1.5f, 0.0f, baseY, darkWood, 55.0f);
+            for (int b = 0; b < 8; ++b) {
+                Color bc{static_cast<unsigned char>(90 + (b * 37 + vr * 23) % 140),
+                         static_cast<unsigned char>(70 + (b * 59 + vr * 11) % 120),
+                         static_cast<unsigned char>(60 + (b * 83) % 130), 255};
+                decorItem(xmin + 0.40f, sz0 - 0.55f + b * 0.16f, 0.06f, 0.28f, 0.1f, 0.45f + (b % 3) * 0.45f, baseY, bc);
+            }
+            decorItem((xmin + xmax) * 0.5f, cz + 0.2f, 1.8f, 0.02f, 1.3f, 0.0f, baseY, Color{110, 70, 60, 255});
+        };
+        auto living = [&](float baseY, int vr) {
+            Color sofa = sofaCol[vr % 3];
+            float sx0 = rl + 1.9f;
+            item(sx0, inB + 0.5f, 1.8f, 0.42f, 0.9f, 0.0f, baseY, sofa, 70.0f);
+            item(sx0 - 1.0f, inB + 0.5f, 0.2f, 0.65f, 0.9f, 0.0f, baseY, sofa, 70.0f);
+            item(sx0 + 1.0f, inB + 0.5f, 0.2f, 0.65f, 0.9f, 0.0f, baseY, sofa, 70.0f);
+            item(sx0, inB + 0.12f, 2.2f, 0.85f, 0.2f, 0.0f, baseY, sofa, 70.0f);
+            item(sx0, inB + 2.0f, 1.0f, 0.38f, 0.5f, 0.0f, baseY, wood, 40.0f);
+            item(sx0, inB + 2.0f, 1.1f, 0.04f, 0.58f, 0.38f, baseY, darkWood, 40.0f);
+            // телевізор на тумбі
+            item(rr - 0.3f, inB + 2.4f, 0.45f, 0.5f, 1.3f, 0.0f, baseY, darkWood, 55.0f);
+            item(rr - 0.3f, inB + 2.4f, 0.06f, 0.6f, 1.0f, 0.5f, baseY, Color{22, 24, 28, 255}, 30.0f);
+            decorItem(rr - 0.34f, inB + 2.4f, 0.02f, 0.52f, 0.9f, 0.54f, baseY, Color{40, 60, 80, 255});
+            decorItem(sx0, inB + 2.4f, 2.6f, 0.02f, 1.8f, 0.0f, baseY, Color{120, 40, 38, 255});
+            // обідній стіл зі стільцями
+            float tx = rl + 2.1f, tz = inF - 2.7f;
+            item(tx, tz, 1.5f, 0.06f, 0.9f, 0.72f, baseY, wood, 45.0f);
+            for (int a = -1; a <= 1; a += 2)
+                for (int b = -1; b <= 1; b += 2)
+                    item(tx + a * 0.68f, tz + b * 0.38f, 0.07f, 0.72f, 0.07f, 0.0f, baseY, darkWood, 25.0f);
+            chair(tx - 0.4f, tz - 0.75f, -1.0f, baseY, wood);
+            chair(tx + 0.4f, tz - 0.75f, -1.0f, baseY, wood);
+            chair(tx - 0.4f, tz + 0.75f, 1.0f, baseY, wood);
+            chair(tx + 0.4f, tz + 0.75f, 1.0f, baseY, wood);
+            // кухня вздовж правої стіни
+            decorItem(rr - 1.1f, inF - 2.0f, 2.2f, 0.015f, 4.0f, 0.0f, baseY, Color{206, 214, 218, 255});
+            item(rr - 0.35f, inF - 2.2f, 0.65f, 0.9f, 2.2f, 0.0f, baseY, Color{224, 220, 210, 255}, 80.0f);
+            item(rr - 0.35f, inF - 2.2f, 0.7f, 0.05f, 2.25f, 0.9f, baseY, Color{58, 58, 62, 255}, 60.0f);
+            decorItem(rr - 0.35f, inF - 2.7f, 0.5f, 0.02f, 0.6f, 0.95f, baseY, Color{170, 175, 180, 255});
+            item(rr - 0.35f, inF - 3.55f, 0.62f, 0.92f, 0.62f, 0.0f, baseY, Color{40, 40, 44, 255}, 90.0f);
+            for (int a = 0; a < 4; ++a)
+                decorItem(rr - 0.35f + ((a % 2) ? 0.14f : -0.14f), inF - 3.55f + ((a / 2) ? 0.14f : -0.14f),
+                          0.16f, 0.02f, 0.16f, 0.92f, baseY, Color{16, 16, 18, 255}, 1);
+            item(rr - 0.45f, inF - 0.55f, 0.72f, 1.8f, 0.72f, 0.0f, baseY, Color{232, 232, 236, 255}, 90.0f);
+            item(rr - 0.2f, inF - 2.2f, 0.35f, 0.7f, 2.0f, 1.5f, baseY, wood, 45.0f);
+            // декор
+            decorItem(sx0, inB + 0.03f, 0.9f, 0.6f, 0.04f, 1.5f, baseY, Color{84, 112, 142, 255});
+            item(rr - 0.35f, inB + 0.4f, 0.3f, 0.35f, 0.3f, 0.0f, baseY, Color{150, 90, 60, 255}, 20.0f, 1);
+            item(rr - 0.35f, inB + 0.4f, 0.45f, 0.6f, 0.45f, 0.35f, baseY, Color{60, 120, 56, 255}, 15.0f);
+        };
+
+        living(floorTop, variant);
+        for (int l = 0; l < levels; ++l) {
+            float baseY = (l == 0) ? floorTop : gy + l * S;
+            float xmin = inL + (levels > 1 ? 3.1f : 0.15f);
+            float xmax = px - 0.2f;
+            if (l == 0) {
+                bedroom(baseY, xmin, xmax, variant);
+            } else {
+                bedroom(baseY, rl, rr, variant + l);
+                bedroom(baseY, xmin, xmax, variant + l + 1);
+            }
+            // лампа під стелею
+            decorItem((rl + rr) * 0.5f, cz, 0.35f, 0.1f, 0.35f, S - 0.25f - (l == 0 ? 0.12f : 0.0f), baseY, Color{255, 236, 170, 255});
+            decorItem((xmin + xmax) * 0.5f, cz, 0.3f, 0.1f, 0.3f, S - 0.25f - (l == 0 ? 0.12f : 0.0f), baseY, Color{255, 236, 170, 255});
+        }
+
+        // відчинені двері
+        decorItem(cx - 0.7f, inF - 0.6f, 0.05f, 2.0f, 0.9f, 0.0f, floorTop, Color{110, 75, 48, 255});
+
+        // --- Зовнішні деталі ---
+        pushBox({cx, gy + 0.06f, cz + d * 0.5f + 0.7f}, {2.0f, 0.12f, 0.9f}, Color{140, 138, 130, 255}, false, false, 999.0f, gid, false, false, 0);
+        if (!city) {
+            pushBox({cx + w * 0.3f, gy + h + 1.1f + 1.0f, cz - d * 0.2f}, {0.9f, 2.2f, 0.9f}, Color{132, 70, 54, 255}, true, false, 1.0f, gid, false, true, 0);
+        }
+        // лава біля дверей, бочки та ящики
+        float lx = cx + 2.4f, lz = cz + d * 0.5f + 0.9f;
+        pushBox({lx, gy + 0.5f, lz}, {1.5f, 0.08f, 0.4f}, wood, false, true, 40.0f, -1, false, false, 0);
+        pushBox({lx - 0.6f, gy + 0.23f, lz}, {0.08f, 0.45f, 0.35f}, darkWood, false, true, 30.0f, -1, false, false, 0);
+        pushBox({lx + 0.6f, gy + 0.23f, lz}, {0.08f, 0.45f, 0.35f}, darkWood, false, true, 30.0f, -1, false, false, 0);
+        float bxp = cx - w * 0.5f - 1.4f, bzp = cz + (variant % 2 ? 1.5f : -1.5f);
+        pushBox({bxp, gy + 0.5f, bzp}, {0.62f, 1.0f, 0.62f}, Color{58, 86, 112, 255}, false, true, 70.0f, -1, false, false, 1);
+        pushBox({bxp + 0.7f, gy + 0.5f, bzp + 0.15f}, {0.62f, 1.0f, 0.62f}, Color{120, 54, 40, 255}, false, true, 70.0f, -1, false, false, 1);
+        pushBox({bxp, gy + 0.4f, bzp + 0.9f}, {0.8f, 0.8f, 0.8f}, Color{140, 106, 62, 255}, false, true, 60.0f, -1, false, false, 0);
     };
 
     auto addCover = [&](float cx, float cz, float w, float h, float d, Color color, float hp = 90.0f) {
@@ -145,7 +419,7 @@ void Terrain::GenerateLayout() {
         float h = (mapId_ == "city") ? (7.0f + (i % 3) * 3.0f) : (4.4f + (i % 2) * 0.8f);
         float w = 10.0f + (i % 3) * 1.8f;
         float d = 8.2f + (i % 2) * 1.5f;
-        addDestructibleHouse(slots[i].x, slots[i].y, w, d, h, (i % 2 == 0) ? wallA : wallB, roofCol);
+        addDestructibleHouse(slots[i].x, slots[i].y, w, d, h, (i % 2 == 0) ? wallA : wallB, roofCol, i);
     }
 
     // Руйнівні бетонні блоки та ящики біля перехрестя
@@ -162,6 +436,50 @@ void Terrain::GenerateLayout() {
     // Сходинки/ящики
     addCover(-4.0f, 12.0f, 2.0f, 0.7f, 2.0f, crate, 80.0f);
     addCover(-1.8f, 12.0f, 2.0f, 1.4f, 2.0f, crate, 80.0f);
+
+    // ===== Етап 11: вуличні ліхтарі, мішки з піском, розбиті авто =====
+    {
+        auto prop = [&](float x, float z, float sx, float sy, float sz, float elev, Color col, float hp, bool decor, unsigned char shape) {
+            float gy = GetHeightAt(x, z);
+            WorldBox b;
+            b.center = {x, gy + elev + sy * 0.5f, z};
+            b.size = {sx, sy, sz};
+            b.color = col;
+            b.isRoof = decor;
+            b.decor = decor;
+            b.structural = false;
+            b.destructible = !decor;
+            b.hp = b.maxHp = hp;
+            b.shape = shape;
+            boxes_.push_back(b);
+        };
+        for (int k = -3; k <= 3; ++k) {
+            float lx = k * 28.0f;
+            float roadZ = (mapId_ == "city") ? 0.0f : std::sin(lx * 0.0045f) * 38.0f;
+            for (int side = -1; side <= 1; side += 2) {
+                float lz = roadZ + side * 7.6f;
+                prop(lx, lz, 0.18f, 5.2f, 0.18f, 0.0f, Color{52, 54, 58, 255}, 60.0f, false, 1);
+                prop(lx, lz - side * 0.5f, 0.9f, 0.12f, 0.35f, 5.1f, Color{66, 68, 72, 255}, 1.0f, true, 0);
+                prop(lx, lz - side * 0.5f, 0.6f, 0.08f, 0.25f, 5.0f, Color{255, 240, 190, 255}, 1.0f, true, 0);
+            }
+        }
+        Color sand{194, 170, 120, 255};
+        const Vector2 bags[] = {{-6.0f, -14.0f}, {6.0f, -14.0f}, {-18.0f, 6.0f}, {18.0f, 6.0f}};
+        for (const auto& bg : bags) {
+            prop(bg.x, bg.y, 2.4f, 0.4f, 0.7f, 0.0f, sand, 80.0f, false, 0);
+            prop(bg.x, bg.y, 2.0f, 0.4f, 0.65f, 0.4f, Color{184, 160, 112, 255}, 80.0f, false, 0);
+        }
+        const Vector2 cars[] = {{12.0f, -4.0f}, {-44.0f, 6.0f}, {52.0f, 12.0f}};
+        for (size_t i = 0; i < 3; ++i) {
+            float x = cars[i].x, z = cars[i].y;
+            Color body = (i % 2) ? Color{74, 82, 70, 255} : Color{96, 52, 44, 255};
+            prop(x, z, 4.2f, 0.8f, 1.8f, 0.35f, body, 150.0f, false, 0);
+            prop(x - 0.2f, z, 2.0f, 0.65f, 1.6f, 1.15f, Color{50, 56, 62, 255}, 90.0f, false, 0);
+            for (int a = -1; a <= 1; a += 2)
+                for (int b = -1; b <= 1; b += 2)
+                    prop(x + a * 1.35f, z + b * 0.9f, 0.7f, 0.35f, 0.7f, 0.0f, Color{24, 24, 26, 255}, 40.0f, false, 1);
+        }
+    }
 
     // Дерева / кактуси / скелі залежно від карти
     int treeCount = (mapId_ == "forest") ? 180 : (mapId_ == "desert" || mapId_ == "canyon" || mapId_ == "city" ? 35 : 95);
@@ -374,12 +692,14 @@ void Terrain::SpawnDebrisBurst(Vector3 pos, Color color, int count, float speed)
 void Terrain::CheckRoofCollapse(int groupId) {
     if (groupId < 0) return;
     int wallsAlive = 0;
+    int wallsTotal = 0;
     for (const auto& b : boxes_) {
-        if (b.groupId == groupId && !b.isRoof && !b.destroyed) {
-            wallsAlive++;
+        if (b.groupId == groupId && !b.isRoof && b.structural) {
+            wallsTotal++;
+            if (!b.destroyed) wallsAlive++;
         }
     }
-    if (wallsAlive <= 1) {
+    if (wallsAlive <= wallsTotal / 4) {
         for (auto& b : boxes_) {
             if (b.groupId == groupId && b.isRoof && !b.destroyed) {
                 b.destroyed = true;
@@ -401,7 +721,7 @@ void Terrain::DamageBox(size_t index, float amount, Vector3 hitPos) {
         b.hp = 0.0f;
         b.destroyed = true;
         SpawnDebrisBurst(b.center, b.color, 10, 6.8f);
-        if (!b.isRoof && b.groupId >= 0) {
+        if (!b.isRoof && b.structural && b.groupId >= 0) {
             CheckRoofCollapse(b.groupId);
         }
     }

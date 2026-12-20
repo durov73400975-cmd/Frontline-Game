@@ -18,6 +18,9 @@ struct WorldBox {
     float hp = 120.0f;
     float maxHp = 120.0f;
     int groupId = -1; // ID будинку для обвалення даху при руйнуванні стін
+    bool structural = true;     // Етап 11: несуча стіна (рахується для обвалення даху)
+    bool decor = false;         // Етап 11: декор без колізії та без впливу на кулі (скло, лампи, килим)
+    unsigned char shape = 0;    // 0 = паралелепіпед, 1 = циліндр (size.x = діаметр, size.y = висота)
 };
 
 struct Debris {

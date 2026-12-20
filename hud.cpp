@@ -1,5 +1,6 @@
 #include "hud.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "raylib.h"
@@ -19,6 +20,30 @@ void DrawHud(const lf::world::Terrain& terrain,
     if (player.GetDamageFlash() > 0.0f) {
         auto a = static_cast<unsigned char>(player.GetDamageFlash() * 190.0f);
         DrawRectangle(0, 0, w, h, Color{200, 30, 25, a});
+    }
+
+    // Етап 8: пульсуюча віньєтка при кровотечі
+    if (player.IsBleeding() && !player.IsDead()) {
+        float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(GetTime()) * (3.0f + player.GetBleedRate()));
+        auto a = static_cast<unsigned char>(25.0f + pulse * 20.0f * std::min(3.0f, player.GetBleedRate()));
+        int edge = h / 7;
+        Color c{170, 20, 20, a};
+        DrawRectangleGradientV(0, 0, w, edge, c, Color{170, 20, 20, 0});
+        DrawRectangleGradientV(0, h - edge, w, edge, Color{170, 20, 20, 0}, c);
+        DrawRectangleGradientH(0, 0, edge, h, c, Color{170, 20, 20, 0});
+        DrawRectangleGradientH(w - edge, 0, edge, h, Color{170, 20, 20, 0}, c);
+    }
+
+    // Етап 10: придушення вогнем — темні краї екрана
+    if (player.GetSuppression() > 0.02f && !player.IsDead()) {
+        auto a = static_cast<unsigned char>(std::min(1.0f, player.GetSuppression()) * 150.0f);
+        int edge = h / 4;
+        Color c{0, 0, 0, a};
+        Color t{0, 0, 0, 0};
+        DrawRectangleGradientV(0, 0, w, edge, c, t);
+        DrawRectangleGradientV(0, h - edge, w, edge, t, c);
+        DrawRectangleGradientH(0, 0, edge, h, c, t);
+        DrawRectangleGradientH(w - edge, 0, edge, h, t, c);
     }
 
     // Приціл
@@ -46,7 +71,7 @@ void DrawHud(const lf::world::Terrain& terrain,
 
     // Верхня ліва панель
     DrawRectangle(12, 12, 340, 88, Color{0, 0, 0, 145});
-    DrawText(TextFormat("STAGE 7 | %s | %s", terrain.GetMapId().c_str(), bots.GetModeName()), 22, 20, 18, Color{255, 210, 90, 255});
+    DrawText(TextFormat("STAGE 11 | %s | %s", terrain.GetMapId().c_str(), bots.GetModeName()), 22, 20, 18, Color{255, 210, 90, 255});
     DrawText(TextFormat("FPS: %d | K/D: %d/%d | $%d",
                         GetFPS(), weapons.GetKills(), player.GetDeaths(), player.GetCredits()),
              22, 44, 15, RAYWHITE);
@@ -87,6 +112,39 @@ void DrawHud(const lf::world::Terrain& terrain,
     DrawRectangle(barX + 64, barY + 26, barW - 64, 12, Color{45, 45, 45, 220});
     DrawRectangle(barX + 64, barY + 26, static_cast<int>((barW - 64) * stRatio), 12, Color{235, 198, 72, 255});
 
+    // Етап 8: медична панель над HP
+    {
+        int my0 = barY - 70;
+        DrawRectangle(barX - 4, my0, barW + 8, 58, Color{0, 0, 0, 145});
+        DrawText(TextFormat("H Bandage x%d   J Morphine x%d", player.GetBandages(), player.GetMorphine()),
+                 barX, my0 + 6, 13, RAYWHITE);
+        DrawText("N: buy medical $60", barX, my0 + 40, 12, LIGHTGRAY);
+        if (player.IsBleeding()) {
+            DrawText(TextFormat("BLEEDING  -%.1f HP/s", player.GetBleedRate()), barX, my0 + 22, 14,
+                     Color{255, 80, 70, 255});
+        } else if (player.IsLimping()) {
+            DrawText("LEG WOUND (limp)", barX, my0 + 22, 14, Color{255, 170, 60, 255});
+        } else if (player.HasLegWound()) {
+            DrawText(TextFormat("MORPHINE %.0fs", player.GetMorphineTimer()), barX, my0 + 22, 14,
+                     Color{140, 220, 255, 255});
+        } else {
+            DrawText("STABLE", barX, my0 + 22, 14, Color{120, 220, 130, 255});
+        }
+    }
+
+    // Прогрес лікування по центру
+    if (player.IsTreating()) {
+        int bw = 220;
+        int bx = w / 2 - bw / 2;
+        int by = h / 2 + 70;
+        const char* label = player.GetTreatment() == lf::gameplay::Treatment::Bandage ? "BANDAGING..." : "INJECTING MORPHINE...";
+        int lw = MeasureText(label, 16);
+        DrawText(label, w / 2 - lw / 2, by - 22, 16, RAYWHITE);
+        DrawRectangle(bx, by, bw, 12, Color{45, 45, 45, 220});
+        DrawRectangle(bx, by, static_cast<int>(bw * player.GetTreatProgress()), 12, Color{235, 235, 235, 240});
+        DrawText("Press same key to cancel", w / 2 - 80, by + 18, 12, LIGHTGRAY);
+    }
+
     // Нижня права панель: зброя та патрони
     const auto& slot = weapons.GetCurrentSlot();
     int wx = w - 236;
@@ -104,6 +162,31 @@ void DrawHud(const lf::world::Terrain& terrain,
         DrawText("RELOAD", wx + 122, wy + 22, 13, Color{150, 220, 255, 255});
     } else {
         DrawText("B: Ammo $100", wx + 122, wy + 12, 12, LIGHTGRAY);
+    }
+    // Етап 10: режим вогню, нагрів ствола, заклинювання
+    {
+        const char* modeName = weapons.GetFireMode() == lf::gameplay::FireMode::Auto ? "AUTO"
+                             : (weapons.GetFireMode() == lf::gameplay::FireMode::Burst ? "BURST" : "SEMI");
+        DrawText(TextFormat("[X] %s", modeName), wx + 150, wy - 18, 13, Color{255, 215, 100, 255});
+        float heat = std::min(1.0f, weapons.GetHeat());
+        DrawRectangle(wx + 12, wy + 62, 196, 4, Color{45, 45, 45, 220});
+        DrawRectangle(wx + 12, wy + 62, static_cast<int>(196 * heat), 4,
+                      heat < 0.6f ? Color{235, 200, 80, 255} : Color{235, 80, 55, 255});
+        if (weapons.IsJammed()) {
+            const char* msg = weapons.IsClearingJam() ? "CLEARING JAM..." : "WEAPON JAMMED — press R";
+            int mw = MeasureText(msg, 20);
+            DrawText(msg, w / 2 - mw / 2, h / 2 + 100, 20, Color{255, 90, 70, 255});
+        }
+    }
+    if (player.IsAiming() && (player.GetBreath() < 3.99f || player.IsHoldingBreath())) {
+        int bw = 80;
+        DrawRectangle(w / 2 - bw / 2, h / 2 + 50, bw, 5, Color{45, 45, 45, 200});
+        DrawRectangle(w / 2 - bw / 2, h / 2 + 50, static_cast<int>(bw * player.GetBreath() / 4.0f), 5, Color{150, 210, 255, 230});
+    }
+    // Етап 9: пристрілка ([ / ]) та дистанція останнього влучання
+    DrawText(TextFormat("ZERO %.0fm  [ ]", weapons.GetZeroRange()), wx + 12, wy - 18, 13, Color{190, 220, 195, 255});
+    if (hf.timer > 0.0f) {
+        DrawText(TextFormat("%.0f m", weapons.GetLastHitDistance()), w / 2 + 18, h / 2 - 40, 14, Color{255, 230, 150, 255});
     }
 
     // Міні-карта
@@ -171,7 +254,7 @@ void DrawHud(const lf::world::Terrain& terrain,
 
 #if !defined(PLATFORM_ANDROID)
     const char* hint = player.IsCursorLocked()
-        ? "LMB/F shoot | R reload | B ammo($100) | 1-7 weapon | F1-F4 mode | P score | TAB mouse"
+        ? "LMB/F shoot | R reload/unjam | X mode | Ctrl breath | B ammo($100) | H bandage | J morphine | N medic($60) | 1-7 weapon | F1-F4 mode | P score | TAB mouse"
         : "Press TAB or L to lock mouse and play";
     int tw = MeasureText(hint, 13);
     DrawRectangle(w / 2 - tw / 2 - 8, h - 26, tw + 16, 20, Color{0, 0, 0, 135});

@@ -37,10 +37,47 @@ void WeaponSystem::InitCatalog() {
     catalog_.push_back({"snp", "AWM",    95.0f, 0.85f, 360.0f, 0.025f, 0.0006f,0.055f, 0.009f, 2.8f, 5,  20,  1, false, false, 0.0f, Color{62, 78, 56, 255},  {0.078f, 0.12f, 0.78f}});
     catalog_.push_back({"rpg", "RPG-7",  135.0f,0.65f, 62.0f,  0.010f, 0.004f, 0.060f, 0.012f, 3.0f, 1,  4,   1, false, true,  7.5f, Color{72, 78, 52, 255},  {0.10f, 0.13f, 0.86f}});
 
+    // Етап 9: опір повітря та пристрілка (drag у 1/м, zero у м)
+    struct Ballistics { const char* id; float drag; float zero; float heat; int modes; };
+    const Ballistics table[] = {
+        {"ar", 0.0012f, 100.0f, 0.028f, 7}, {"smg", 0.0025f, 50.0f, 0.030f, 5}, {"sg", 0.0040f, 40.0f, 0.050f, 1},
+        {"dmr", 0.0008f, 300.0f, 0.060f, 1}, {"pst", 0.0030f, 25.0f, 0.020f, 1}, {"snp", 0.0005f, 300.0f, 0.120f, 1},
+        {"rpg", 0.0000f, 50.0f, 0.0f, 1},
+    };
+    for (auto& def : catalog_) {
+        for (const auto& b : table) {
+            if (TextIsEqual(def.id, b.id)) {
+                def.drag = b.drag; def.defaultZero = b.zero; def.heatPerShot = b.heat; def.modeMask = b.modes;
+            }
+        }
+    }
+
     slots_.clear();
     for (const auto& def : catalog_) {
-        slots_.push_back({&def, def.magSize, def.maxReserve});
+        WeaponSlot s{&def, def.magSize, def.maxReserve, def.defaultZero};
+        s.mode = def.fullAuto ? FireMode::Auto : FireMode::Semi;
+        slots_.push_back(s);
     }
+}
+
+void WeaponSystem::CycleFireMode() {
+    auto& slot = slots_[currentIndex_];
+    int cur = static_cast<int>(slot.mode);
+    for (int i = 1; i <= 3; ++i) {
+        int next = (cur + i) % 3;
+        if (slot.def->modeMask & (1 << next)) { slot.mode = static_cast<FireMode>(next); break; }
+    }
+    burstLeft_ = 0;
+}
+
+void WeaponSystem::AdjustZero(int dir) {
+    static const float steps[] = {25, 50, 100, 150, 200, 300, 400, 500, 600};
+    constexpr int n = sizeof(steps) / sizeof(steps[0]);
+    auto& slot = slots_[currentIndex_];
+    int idx = 0;
+    for (int i = 0; i < n; ++i) if (steps[i] <= slot.zeroRange + 0.5f) idx = i;
+    idx = std::clamp(idx + dir, 0, n - 1);
+    slot.zeroRange = steps[idx];
 }
 
 void WeaponSystem::RefillAmmo() {
@@ -84,6 +121,8 @@ void WeaponSystem::SwitchTo(int index) {
     }
     currentIndex_ = index;
     reloadTimer_ = 0.0f;
+    jamClearTimer_ = 0.0f;
+    burstLeft_ = 0;
     fireCooldown_ = 0.18f;
 }
 
@@ -126,7 +165,23 @@ void WeaponSystem::Update(float dt,
     auto& slot = slots_[currentIndex_];
     const auto* def = slot.def;
 
-    if (allowInput && reloadPressed && reloadTimer_ <= 0.0f &&
+    // Етап 10: охолодження стволів і усунення заклинювання
+    for (auto& s : slots_) s.heat = std::max(0.0f, s.heat - 0.10f * dt);
+    if (allowInput && reloadPressed && slot.jammed && jamClearTimer_ <= 0.0f && reloadTimer_ <= 0.0f) {
+        jamClearTimer_ = 1.6f;
+        reloadEvent_ = true;
+        reloadPressed = false;
+    }
+    if (jamClearTimer_ > 0.0f) {
+        jamClearTimer_ -= dt;
+        if (jamClearTimer_ <= 0.0f) {
+            jamClearTimer_ = 0.0f;
+            slot.jammed = false;
+            slot.heat *= 0.6f;
+        }
+    }
+
+    if (allowInput && reloadPressed && reloadTimer_ <= 0.0f && !slot.jammed &&
         slot.ammoInMag < def->magSize && slot.ammoReserve > 0) {
         reloadTimer_ = def->reloadTime;
         reloadEvent_ = true;
@@ -143,8 +198,15 @@ void WeaponSystem::Update(float dt,
         }
     }
 
-    bool wantsFire = def->fullAuto ? fireHeld : firePressed;
-    if (allowInput && wantsFire && reloadTimer_ <= 0.0f && fireCooldown_ <= 0.0f) {
+    bool wantsFire = (slot.mode == FireMode::Auto) ? fireHeld : firePressed;
+    if (slot.mode == FireMode::Burst) {
+        if (firePressed && burstLeft_ == 0 && fireCooldown_ <= 0.0f) burstLeft_ = 3;
+        wantsFire = burstLeft_ > 0;
+    } else {
+        burstLeft_ = 0;
+    }
+    if (allowInput && wantsFire && !slot.jammed && jamClearTimer_ <= 0.0f &&
+        reloadTimer_ <= 0.0f && fireCooldown_ <= 0.0f) {
         if (slot.ammoInMag > 0) {
             float spread = aiming ? def->adsSpread : def->spread;
             if (prone) spread *= 0.6f;
@@ -156,8 +218,21 @@ void WeaponSystem::Update(float dt,
             muzzleFlashTimer_ = 0.055f;
             recoilKick_ = 1.0f;
             shotEvent_ = true;
+            if (burstLeft_ > 0) burstLeft_--;
+
+            // Етап 10: нагрів і шанс заклинювання (росте після 60% нагріву)
+            if (def->heatPerShot > 0.0f) {
+                slot.heat = std::min(1.2f, slot.heat + def->heatPerShot);
+                float jamChance = 0.0015f + std::max(0.0f, slot.heat - 0.6f) * 0.25f;
+                if (static_cast<float>(GetRandomValue(0, 9999)) / 10000.0f < jamChance) {
+                    slot.jammed = true;
+                    burstLeft_ = 0;
+                    jamEvent_ = true;
+                }
+            }
         } else if (slot.ammoReserve > 0) {
             reloadTimer_ = def->reloadTime;
+            burstLeft_ = 0;
         }
     }
 
@@ -168,8 +243,21 @@ void WeaponSystem::Update(float dt,
 
         p.prevPos = p.pos;
         p.vel.y -= kBallisticGravity * dt;
-        p.pos = Vector3Add(p.pos, Vector3Scale(p.vel, dt));
+        if (p.drag > 0.0f) {
+            // Етап 9: квадратичний опір повітря (інтегрується точно: v' = v / (1 + k*v*dt))
+            float speed = Vector3Length(p.vel);
+            p.vel = Vector3Scale(p.vel, 1.0f / (1.0f + p.drag * speed * dt));
+        }
+        Vector3 step = Vector3Scale(p.vel, dt);
+        p.pos = Vector3Add(p.pos, step);
+        p.travel += Vector3Length(step);
         p.life += dt;
+
+        // Втрата енергії зі швидкістю: шкода ~ (v / v0)^2, не менше 30%
+        float speedNow = Vector3Length(p.vel);
+        float ratio = speedNow / std::max(1.0f, p.muzzleSpeed);
+        float energy = p.explosive ? 1.0f : std::clamp(ratio * ratio, 0.3f, 1.0f);
+        float dmgNow = p.damage * energy;
 
         if (p.life > 4.5f) {
             p.active = false;
@@ -192,7 +280,8 @@ void WeaponSystem::Update(float dt,
                         ApplyExplosion(impactPos, p.blastRadius, p.damage, terrain, bots, player);
                     } else {
                         float mult = (zone == HitZone::Head) ? 2.2f : ((zone == HitZone::Legs) ? 0.7f : 1.0f);
-                        RegisterDummyHit(t, p.damage * mult, zone, player);
+                        lastHitDistance_ = p.travel;
+                        RegisterDummyHit(t, dmgNow * mult, zone, player);
                     }
                     break;
                 }
@@ -212,7 +301,8 @@ void WeaponSystem::Update(float dt,
                         ApplyExplosion(impactPos, p.blastRadius, p.damage, terrain, bots, player);
                     } else {
                         float mult = (zone == HitZone::Head) ? 2.2f : ((zone == HitZone::Legs) ? 0.7f : 1.0f);
-                        RegisterBotHit(b, p.damage * mult, zone, bots, player);
+                        lastHitDistance_ = p.travel;
+                        RegisterBotHit(b, dmgNow * mult, zone, bots, player);
                     }
                     break;
                 }
@@ -236,14 +326,29 @@ void WeaponSystem::Update(float dt,
             const auto& boxes = terrain.GetBoxes();
             for (size_t bi = 0; bi < boxes.size(); ++bi) {
                 const auto& box = boxes[bi];
-                if (box.destroyed) continue;
+                if (box.destroyed || box.decor) continue;
+                if (std::fabs(p.pos.x - box.center.x) > box.size.x * 0.5f + 8.0f ||
+                    std::fabs(p.pos.z - box.center.z) > box.size.z * 0.5f + 8.0f) continue;
+                if (static_cast<int>(bi) == p.ignoreBox) {
+                    if (SegmentHitsBox(p.prevPos, p.pos, box.center, box.size)) continue;
+                    p.ignoreBox = -1;
+                }
                 if (SegmentHitsBox(p.prevPos, p.pos, box.center, box.size)) {
-                    impacted = true;
                     impactPos = p.prevPos;
+                    // Етап 9: пробиття тонких руйнівних стін, якщо вистачає енергії
+                    if (!p.explosive && box.destructible && dmgNow >= 25.0f && p.penetrations < 2) {
+                        terrain.DamageBox(bi, dmgNow * 0.65f, impactPos);
+                        p.damage *= 0.55f;
+                        p.vel = Vector3Scale(p.vel, 0.75f);
+                        p.penetrations++;
+                        p.ignoreBox = static_cast<int>(bi);
+                        break;
+                    }
+                    impacted = true;
                     if (p.explosive) {
                         ApplyExplosion(impactPos, p.blastRadius, p.damage, terrain, bots, player);
                     } else if (box.destructible) {
-                        terrain.DamageBox(bi, p.damage * 0.65f, impactPos);
+                        terrain.DamageBox(bi, dmgNow * 0.65f, impactPos);
                     }
                     break;
                 }
@@ -285,10 +390,17 @@ void WeaponSystem::FireOne(Vector3 muzzlePos, Vector3 aimDir, float spread,
     Vector3 right = MakeOrthonormalRight(fwd);
     Vector3 up = Vector3CrossProduct(right, fwd);
 
+    // Етап 9: кут піднесення, щоб куля перетинала лінію прицілювання на дистанції пристрілки
+    float zero = slots_[currentIndex_].zeroRange;
+    float v0 = def->muzzleSpeed;
+    float tZero = (def->drag > 1e-7f) ? (std::exp(def->drag * zero) - 1.0f) / (def->drag * v0) : zero / v0;
+    float elevation = 0.5f * kBallisticGravity * tZero * tZero / std::max(1.0f, zero);
+
     for (int i = 0; i < def->pellets; ++i) {
         float sx = RandSigned() * spread;
         float sy = RandSigned() * spread;
-        Vector3 dir = Vector3Normalize(Vector3Add(fwd, Vector3Add(Vector3Scale(right, sx), Vector3Scale(up, sy))));
+        Vector3 dir = Vector3Normalize(Vector3Add(Vector3Add(fwd, Vector3Scale(up, elevation)),
+                                                  Vector3Add(Vector3Scale(right, sx), Vector3Scale(up, sy))));
 
         Projectile p;
         p.pos = muzzlePos;
@@ -297,6 +409,8 @@ void WeaponSystem::FireOne(Vector3 muzzlePos, Vector3 aimDir, float spread,
         p.damage = def->damage;
         p.explosive = def->isExplosive;
         p.blastRadius = def->blastRadius;
+        p.muzzleSpeed = def->muzzleSpeed;
+        p.drag = def->drag;
         p.active = true;
         projectiles_.push_back(p);
     }

@@ -3,8 +3,37 @@
 #include <cmath>
 
 #include "raymath.h"
+#include "rlgl.h"
 
 namespace lf::render {
+
+namespace {
+
+// Паралелепіпед із різною яскравістю граней (імітація напрямленого світла)
+void DrawShadedBox(Vector3 c, Vector3 s, Color col) {
+    float x = s.x * 0.5f, y = s.y * 0.5f, z = s.z * 0.5f;
+    auto shade = [&](float k) {
+        return Color{static_cast<unsigned char>(col.r * k), static_cast<unsigned char>(col.g * k),
+                     static_cast<unsigned char>(col.b * k), col.a};
+    };
+    auto face = [&](Color fc, Vector3 a, Vector3 b, Vector3 cc, Vector3 d) {
+        rlColor4ub(fc.r, fc.g, fc.b, fc.a);
+        rlVertex3f(c.x + a.x, c.y + a.y, c.z + a.z);
+        rlVertex3f(c.x + b.x, c.y + b.y, c.z + b.z);
+        rlVertex3f(c.x + cc.x, c.y + cc.y, c.z + cc.z);
+        rlVertex3f(c.x + d.x, c.y + d.y, c.z + d.z);
+    };
+    rlBegin(RL_QUADS);
+    face(shade(1.00f), {-x, y, z}, {x, y, z}, {x, y, -z}, {-x, y, -z});       // верх
+    face(shade(0.50f), {-x, -y, -z}, {x, -y, -z}, {x, -y, z}, {-x, -y, z});   // низ
+    face(shade(0.86f), {-x, -y, z}, {x, -y, z}, {x, y, z}, {-x, y, z});       // +Z
+    face(shade(0.76f), {x, -y, -z}, {-x, -y, -z}, {-x, y, -z}, {x, y, -z});   // -Z
+    face(shade(0.92f), {x, -y, z}, {x, -y, -z}, {x, y, -z}, {x, y, z});       // +X
+    face(shade(0.68f), {-x, -y, -z}, {-x, -y, z}, {-x, y, z}, {-x, y, -z});   // -X
+    rlEnd();
+}
+
+} // namespace
 
 void Renderer::DrawWorld(const lf::world::Terrain& terrain,
                          const lf::gameplay::Player& player,
@@ -30,18 +59,32 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
     }
 
     // Об'єкти світу (пропускаємо зруйновані)
+    Vector3 camPos = vehicles.GetActiveCamera(player).position;
     for (const auto& box : terrain.GetBoxes()) {
         if (box.destroyed) continue;
+        // Інтер'єр і декор рендеримо лише поблизу
+        if (box.groupId >= 0 && !box.structural && !box.isRoof) {
+            float dx = box.center.x - camPos.x, dz = box.center.z - camPos.z;
+            if (dx * dx + dz * dz > 80.0f * 80.0f) continue;
+        } else if (box.decor) {
+            float dx = box.center.x - camPos.x, dz = box.center.z - camPos.z;
+            if (dx * dx + dz * dz > 120.0f * 120.0f) continue;
+        }
         Color c = box.color;
         if (box.destructible && box.hp < box.maxHp * 0.6f) {
             // Візуальне потемніння пошкоджених стін
             c = Color{static_cast<unsigned char>(c.r * 0.72f),
                       static_cast<unsigned char>(c.g * 0.70f),
-                      static_cast<unsigned char>(c.b * 0.68f), 255};
+                      static_cast<unsigned char>(c.b * 0.68f), c.a};
         }
-        DrawCube(box.center, box.size.x, box.size.y, box.size.z, c);
-        if (!box.isRoof) {
-            DrawCubeWires(box.center, box.size.x + 0.02f, box.size.y + 0.02f, box.size.z + 0.02f, Color{40, 40, 38, 120});
+        if (box.shape == 1) {
+            DrawCylinder({box.center.x, box.center.y - box.size.y * 0.5f, box.center.z},
+                         box.size.x * 0.5f, box.size.x * 0.5f, box.size.y, 12, c);
+            continue;
+        }
+        DrawShadedBox(box.center, box.size, c);
+        if (!box.isRoof && box.structural) {
+            DrawCubeWires(box.center, box.size.x + 0.02f, box.size.y + 0.02f, box.size.z + 0.02f, Color{40, 40, 38, 90});
         }
     }
 
