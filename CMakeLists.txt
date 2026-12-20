@@ -35,6 +35,7 @@ set(GAME_SOURCES
     src/audio.cpp
     src/bots.cpp
     src/config.cpp
+    src/environment.cpp
     src/hud.cpp
     src/main.cpp
     src/menu.cpp

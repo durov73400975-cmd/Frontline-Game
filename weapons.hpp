@@ -1,15 +1,30 @@
 #pragma once
 
+#include <deque>
 #include <string>
 #include <vector>
 
 #include "bots.hpp"
+#include "profile.hpp"
 #include "raylib.h"
 #include "terrain.hpp"
 
 namespace lf::gameplay {
 
 enum class FireMode { Semi = 0, Burst = 1, Auto = 2 };
+
+enum class WeaponCategory : int {
+    AR = 0,     // Assault Rifles
+    SMG = 1,    // Submachine Guns
+    SG = 2,     // Shotguns
+    Sniper = 3, // DMR & Sniper Rifles
+    LMG = 4,    // Light Machine Guns
+    Pistol = 5, // Sidearms
+    Heavy = 6   // Anti-Tank / Launchers
+};
+
+const char* GetCategoryName(WeaponCategory cat);
+const char* GetCategoryShortName(WeaponCategory cat);
 
 enum class HitZone {
     None,
@@ -21,6 +36,8 @@ enum class HitZone {
 struct WeaponDef {
     const char* id = "";
     const char* name = "";
+    WeaponCategory category = WeaponCategory::AR;
+    int price = 0;               // 0 = starter / free
     float damage = 28.0f;
     float fireRate = 9.0f;
     float muzzleSpeed = 180.0f;
@@ -36,18 +53,19 @@ struct WeaponDef {
     bool isExplosive = false;
     float blastRadius = 0.0f;
     Color bodyColor{};
+    Color accentColor{};
     Vector3 viewScale{0.08f, 0.11f, 0.52f};
-    float drag = 0.001f;       // Етап 9: опір повітря, dv/dt = -drag * v^2 (1/м)
-    float defaultZero = 100.0f; // дистанція пристрілки за замовчуванням, м
-    float heatPerShot = 0.03f;  // Етап 10: нагрів за постріл (1.0 = перегрів)
-    int modeMask = 1;           // доступні режими: 1=Semi, 2=Burst, 4=Auto
+    float drag = 0.001f;
+    float defaultZero = 100.0f;
+    float heatPerShot = 0.03f;
+    int modeMask = 1;            // 1=Semi, 2=Burst, 4=Auto
 };
 
 struct WeaponSlot {
     const WeaponDef* def = nullptr;
     int ammoInMag = 0;
     int ammoReserve = 0;
-    float zeroRange = 100.0f;  // пристрілка прицілу, м
+    float zeroRange = 100.0f;
     FireMode mode = FireMode::Semi;
     float heat = 0.0f;
     bool jammed = false;
@@ -62,11 +80,11 @@ struct Projectile {
     bool explosive = false;
     float blastRadius = 0.0f;
     bool active = false;
-    float muzzleSpeed = 1.0f;  // Етап 9: початкова швидкість (для втрати енергії)
+    float muzzleSpeed = 1.0f;
     float drag = 0.0f;
-    float travel = 0.0f;       // пройдена дистанція, м
+    float travel = 0.0f;
     int penetrations = 0;
-    int ignoreBox = -1;        // коробка, яку куля щойно пробила
+    int ignoreBox = -1;
 };
 
 struct ExplosionFx {
@@ -91,6 +109,14 @@ struct HitFeedback {
     bool headshot = false;
     bool killed = false;
     float lastDamage = 0.0f;
+    int lastPoints = 0;
+};
+
+struct KillFeedEntry {
+    std::string text;
+    bool headshot = false;
+    bool explosive = false;
+    float timer = 5.0f;
 };
 
 class WeaponSystem {
@@ -99,6 +125,13 @@ public:
 
     void ResetTargetsAndAmmo(const lf::world::Terrain& terrain);
     void RefillAmmo();
+    void ApplyLoadout(const lf::core::PlayerProfile& profile);
+    bool BuyWeapon(const std::string& id, Player& player, lf::core::PlayerProfile& profile);
+    bool EquipWeaponToSlot(const std::string& id, int slotIdx, lf::core::PlayerProfile& profile);
+    const WeaponDef* FindWeaponDef(const std::string& id) const;
+    int FindEquippedSlot(const std::string& id) const;
+    const std::vector<WeaponDef>& GetCatalog() const { return catalog_; }
+
     void Update(float dt,
                 lf::world::Terrain& terrain,
                 BotSystem& bots,
@@ -117,13 +150,13 @@ public:
 
     void SwitchTo(int index);
     void CycleWeapon(int delta);
-    void CycleFireMode();      // Етап 10: X
+    void CycleFireMode();
     FireMode GetFireMode() const { return slots_[currentIndex_].mode; }
     float GetHeat() const { return slots_[currentIndex_].heat; }
     bool IsJammed() const { return slots_[currentIndex_].jammed; }
     bool IsClearingJam() const { return jamClearTimer_ > 0.0f; }
     bool ConsumeJamEvent() { bool v = jamEvent_; jamEvent_ = false; return v; }
-    void AdjustZero(int dir);  // Етап 9: [ / ] змінюють пристрілку
+    void AdjustZero(int dir);
     float GetZeroRange() const { return slots_[currentIndex_].zeroRange; }
     float GetLastHitDistance() const { return lastHitDistance_; }
 
@@ -138,7 +171,14 @@ public:
     float GetRecoilKick() const { return recoilKick_; }
     int GetHits() const { return totalHits_; }
     int GetKills() const { return totalKills_; }
+    int GetScore() const { return matchScore_; }
+    int GetStreak() const { return currentStreak_; }
+    int GetBestStreak() const { return bestStreak_; }
+    void ResetStreak() { currentStreak_ = 0; }
+    void AddScore(int pts) { matchScore_ += pts; }
+    const std::deque<KillFeedEntry>& GetKillFeed() const { return killFeed_; }
     const HitFeedback& GetHitFeedback() const { return hitFeedback_; }
+
     bool ConsumeShotEvent() { bool v = shotEvent_; shotEvent_ = false; return v; }
     bool ConsumeReloadEvent() { bool v = reloadEvent_; reloadEvent_ = false; return v; }
     bool ConsumeHitEvent(bool& outHeadshot) { bool v = hitEvent_; outHeadshot = hitEventHead_; hitEvent_ = false; return v; }
@@ -154,7 +194,8 @@ private:
     bool SegmentHitsBox(Vector3 a, Vector3 b, Vector3 center, Vector3 size) const;
     void ApplyExplosion(Vector3 center, float radius, float baseDamage, lf::world::Terrain& terrain, BotSystem& bots, Player& player);
     void RegisterDummyHit(TargetDummy& t, float dmg, HitZone zone, Player& player);
-    void RegisterBotHit(Bot& b, float dmg, HitZone zone, BotSystem& bots, Player& player);
+    void RegisterBotHit(Bot& b, float dmg, HitZone zone, BotSystem& bots, Player& player, bool explosive);
+    void PushKillFeed(const std::string& text, bool headshot, bool explosive);
 
     std::vector<WeaponDef> catalog_;
     std::vector<WeaponSlot> slots_;
@@ -168,6 +209,7 @@ private:
     std::vector<Projectile> projectiles_;
     std::vector<TargetDummy> targets_;
     std::vector<ExplosionFx> explosions_;
+    std::deque<KillFeedEntry> killFeed_;
 
     HitFeedback hitFeedback_{};
     bool shotEvent_ = false;
@@ -180,6 +222,9 @@ private:
     bool jamEvent_ = false;
     int totalHits_ = 0;
     int totalKills_ = 0;
+    int matchScore_ = 0;
+    int currentStreak_ = 0;
+    int bestStreak_ = 0;
 };
 
 } // namespace lf::gameplay

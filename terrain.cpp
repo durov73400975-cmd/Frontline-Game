@@ -2,48 +2,74 @@
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
-#include <cstdint>
 #include <cstdlib>
-#include <utility>
-
-#include "raymath.h"
+#include <fstream>
+#include <nlohmann/json.hpp>
 
 namespace lf::world {
 
 namespace {
 
-const char* kMapIds[] = {
-    "village", "desert", "mount", "isle", "snow", "forest", "city", "farm", "canyon"
-};
-constexpr int kMapCount = 9;
-
-float SmoothStep(float edge0, float edge1, float x) {
-    float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
+float Hash2D(int x, int z, int seed) {
+    int n = x * 374761393 + z * 668265263 + seed * 1442695041;
+    n = (n ^ (n >> 13)) * 1274126177;
+    return static_cast<float>((n ^ (n >> 16)) & 0x7fffffff) / 2147483647.0f;
 }
 
-uint32_t HashU32(uint32_t x) {
-    x ^= x >> 16;
-    x *= 0x7feb352du;
-    x ^= x >> 15;
-    x *= 0x846ca68bu;
-    x ^= x >> 16;
-    return x;
-}
-
-float HashFloat(uint32_t seed) {
-    return static_cast<float>(HashU32(seed) & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
-}
-
-float RandSigned() {
-    return (static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX)) * 2.0f - 1.0f;
+float DistToSegment(float px, float pz, float x1, float z1, float x2, float z2) {
+    float dx = x2 - x1, dz = z2 - z1;
+    float lenSq = dx * dx + dz * dz;
+    if (lenSq < 1e-4f) return std::hypot(px - x1, pz - z1);
+    float t = std::clamp(((px - x1) * dx + (pz - z1) * dz) / lenSq, 0.0f, 1.0f);
+    return std::hypot(px - (x1 + t * dx), pz - (z1 + t * dz));
 }
 
 } // namespace
 
-Terrain::Terrain(std::string mapId) : mapId_(std::move(mapId)) {
-    GenerateLayout();
+const std::vector<MapInfo>& Terrain::GetAvailableMaps() {
+    static const std::vector<MapInfo> kMaps = {
+        {
+            "bakhmut",
+            "BAKHMUT",
+            "Donetsk Oblast",
+            "3.2 x 3.2 km",
+            "Bakhmutka River, 3 Bridges, Champagne Factory, West High-Rises",
+            590000, 430000, 980000
+        },
+        {
+            "mariupol",
+            "MARIUPOL",
+            "Azov Coast, Donetsk Oblast",
+            "3.2 x 3.2 km",
+            "Azovstal Steel Plant, Drama Theater Square, Azov Sea Port & Cranes",
+            590000, 430000, 980000
+        },
+        {
+            "avdiivka",
+            "AVDIIVKA",
+            "Donetsk Oblast",
+            "3.2 x 3.2 km",
+            "AKHZ Coke Plant, 9th Quarter Towers, Rail Overpass & Trenches",
+            590000, 430000, 980000
+        }
+    };
+    return kMaps;
+}
+
+const MapInfo& Terrain::GetMapInfo(const std::string& mapId) {
+    const auto& maps = GetAvailableMaps();
+    for (const auto& m : maps) {
+        if (mapId == m.id) return m;
+    }
+    return maps[0];
+}
+
+const MapInfo& Terrain::GetCurrentMapInfo() const {
+    return GetMapInfo(mapId_);
+}
+
+Terrain::Terrain(std::string mapId) {
+    SetMap(mapId);
 }
 
 Terrain::~Terrain() {
@@ -51,659 +77,987 @@ Terrain::~Terrain() {
 }
 
 void Terrain::SetMap(const std::string& mapId) {
-    mapId_ = mapId;
+    bool valid = (mapId == "bakhmut" || mapId == "mariupol" || mapId == "avdiivka");
+    mapId_ = valid ? mapId : "bakhmut";
     debris_.clear();
     GenerateLayout();
-    BuildGraphics();
+    if (hasGraphics_) {
+        UnloadGraphics();
+        BuildGraphics();
+    }
 }
 
 void Terrain::NextMap() {
-    int cur = 0;
-    for (int i = 0; i < kMapCount; ++i) {
-        if (mapId_ == kMapIds[i]) {
-            cur = i;
-            break;
-        }
+    const auto& maps = GetAvailableMaps();
+    int idx = 0;
+    for (int i = 0; i < static_cast<int>(maps.size()); ++i) {
+        if (mapId_ == maps[i].id) { idx = i; break; }
     }
-    SetMap(kMapIds[(cur + 1) % kMapCount]);
+    idx = (idx + 1) % static_cast<int>(maps.size());
+    SetMap(maps[idx].id);
 }
 
 Color Terrain::GetSkyColor() const {
-    if (mapId_ == "desert") return Color{216, 194, 152, 255};
-    if (mapId_ == "snow")   return Color{186, 206, 224, 255};
-    if (mapId_ == "canyon") return Color{212, 168, 134, 255};
-    if (mapId_ == "isle")   return Color{112, 184, 232, 255};
-    if (mapId_ == "city")   return Color{154, 166, 180, 255};
-    if (mapId_ == "forest") return Color{118, 156, 178, 255};
-    if (mapId_ == "mount")  return Color{144, 178, 212, 255};
-    return Color{132, 174, 214, 255}; // village, farm
+    if (mapId_ == "mariupol") return Color{118, 146, 174, 255};
+    if (mapId_ == "avdiivka") return Color{138, 134, 128, 255};
+    return Color{128, 138, 146, 255}; // bakhmut overcast atmospheric
 }
 
-void Terrain::GenerateLayout() {
-    lakes_.clear();
-    boxes_.clear();
-    debris_.clear();
-
-    if (mapId_ == "village" || mapId_ == "farm") {
-        waterLevel_ = -1.2f;
-        lakes_.push_back({-260.0f, -190.0f, 98.0f, 98.0f, 4.2f});
-        lakes_.push_back({340.0f, 240.0f, 112.0f, 112.0f, 4.6f});
-    } else if (mapId_ == "isle") {
-        waterLevel_ = 0.0f;
-    } else if (mapId_ == "snow" || mapId_ == "forest") {
-        waterLevel_ = -2.2f;
-        lakes_.push_back({-240.0f, 160.0f, 105.0f, 105.0f, 3.8f});
-    } else {
-        waterLevel_ = -20.0f; // Сухі карти
-    }
-
-    int nextGroupId = 1;
-
-    // ===== Етап 11: детальні будинки (вікна, підлога, меблі, поверхи зі сходами) =====
-    struct Opening {
-        float off;
-        float width;
-        std::vector<std::pair<float, float>> gaps;  // проміжки (низ, верх) відносно основи стіни
-    };
-
-    auto pushBox = [&](Vector3 c, Vector3 sz, Color col, bool roof, bool destr, float hp, int gid,
-                       bool structural, bool decor, unsigned char shape) {
-        WorldBox b;
-        b.center = c;
-        b.size = sz;
-        b.color = col;
-        b.isRoof = roof;
-        b.destructible = destr;
-        b.hp = hp;
-        b.maxHp = hp;
-        b.groupId = gid;
-        b.structural = structural;
-        b.decor = decor;
-        b.shape = shape;
-        boxes_.push_back(b);
-    };
-
-    // Стіна з прорізами (двері/вікна) вздовж X або Z. Над вікнами та під ними лишаються підвіконня й перемички.
-    auto addWall = [&](bool alongX, float fixedC, float centerAlong, float length, float baseY, float hgt,
-                       float thick, std::vector<Opening> ops, Color col, float hp, int gid,
-                       bool structural, bool glass) {
-        std::sort(ops.begin(), ops.end(), [](const Opening& a, const Opening& b) { return a.off < b.off; });
-        auto piece = [&](float a, float b, float y0, float y1) {
-            if (b - a < 0.05f || y1 - y0 < 0.05f) return;
-            float mid = (a + b) * 0.5f + centerAlong;
-            float ym = baseY + (y0 + y1) * 0.5f;
-            Vector3 c = alongX ? Vector3{mid, ym, fixedC} : Vector3{fixedC, ym, mid};
-            Vector3 sz = alongX ? Vector3{b - a, y1 - y0, thick} : Vector3{thick, y1 - y0, b - a};
-            pushBox(c, sz, col, false, true, hp, gid, structural, false, 0);
-        };
-        float cursor = -length * 0.5f;
-        for (auto& op : ops) {
-            float l = op.off - op.width * 0.5f;
-            float r = op.off + op.width * 0.5f;
-            piece(cursor, l, 0.0f, hgt);
-            std::sort(op.gaps.begin(), op.gaps.end());
-            float y = 0.0f;
-            for (const auto& g : op.gaps) {
-                piece(l, r, y, g.first);
-                y = g.second;
-                if (glass && g.first > 0.3f) {
-                    float mid = op.off + centerAlong;
-                    float ym = baseY + (g.first + g.second) * 0.5f;
-                    Vector3 c = alongX ? Vector3{mid, ym, fixedC} : Vector3{fixedC, ym, mid};
-                    Vector3 sz = alongX ? Vector3{op.width, g.second - g.first, 0.04f}
-                                        : Vector3{0.04f, g.second - g.first, op.width};
-                    pushBox(c, sz, Color{160, 205, 230, 70}, true, false, 1.0f, gid, false, true, 0);
-                }
-            }
-            piece(l, r, y, hgt);
-            cursor = r;
-        }
-        piece(cursor, length * 0.5f, 0.0f, hgt);
-    };
-
-    // Будинок: стіни з вікнами, підлога, перегородка, меблі, у міських будинках — кілька поверхів зі сходами
-    auto addDestructibleHouse = [&](float cx, float cz, float w, float d, float h, Color wallColor, Color roofColor, int variant) {
-        float gy = GetHeightAt(cx, cz);
-        float thick = 0.7f;
-        int gid = nextGroupId++;
-        float wallHp = (mapId_ == "city") ? 220.0f : 140.0f;
-        bool city = (mapId_ == "city");
-
-        int levels = city ? std::max(1, static_cast<int>(std::lround(h / 3.4f))) : 1;
-        float S = h / static_cast<float>(levels);
-        float inL = cx - w * 0.5f + thick * 0.5f;
-        float inR = cx + w * 0.5f - thick * 0.5f;
-        float inB = cz - d * 0.5f + thick * 0.5f;
-        float inF = cz + d * 0.5f - thick * 0.5f;
-        float floorTop = gy + 0.12f;
-        float px = cx - w * 0.05f;  // лінія перегородки між кімнатами
-
-        // Палітри для різноманітності
-        const Color bedding[] = {{70, 100, 150, 255}, {150, 60, 60, 255}, {80, 130, 90, 255}, {190, 170, 90, 255}};
-        const Color sofaCol[] = {{96, 84, 110, 255}, {110, 78, 60, 255}, {70, 96, 104, 255}};
-        Color wood{138, 100, 62, 255};
-        Color darkWood{92, 64, 42, 255};
-        Color woodFloor = (variant % 2 == 0) ? Color{156, 118, 76, 255} : Color{132, 100, 70, 255};
-
-        auto item = [&](float x, float z, float sx, float sy, float sz, float elev, float baseY, Color col,
-                        float hp = 40.0f, unsigned char shape = 0) {
-            pushBox({x, baseY + elev + sy * 0.5f, z}, {sx, sy, sz}, col, false, true, hp, gid, false, false, shape);
-        };
-        auto decorItem = [&](float x, float z, float sx, float sy, float sz, float elev, float baseY, Color col,
-                             unsigned char shape = 0) {
-            pushBox({x, baseY + elev + sy * 0.5f, z}, {sx, sy, sz}, col, true, false, 1.0f, gid, false, true, shape);
-        };
-
-        // --- Стіни ---
-        auto windowGaps = [&](float fromLevel) {
-            std::vector<std::pair<float, float>> g;
-            for (int l = static_cast<int>(fromLevel); l < levels; ++l) g.push_back({l * S + 0.95f, l * S + 2.15f});
-            return g;
-        };
-        // Передня стіна: двері + вікна по боках
-        {
-            Opening door{0.0f, 1.4f, {{0.0f, 2.2f}}};
-            for (const auto& g : windowGaps(1)) door.gaps.push_back(g);
-            std::vector<Opening> ops{door, {-w * 0.3f, 1.3f, windowGaps(0)}, {w * 0.3f, 1.3f, windowGaps(0)}};
-            addWall(true, cz + d * 0.5f, cx, w, gy, h, thick, ops, wallColor, wallHp, gid, true, true);
-        }
-        // Задня стіна
-        addWall(true, cz - d * 0.5f, cx, w, gy, h, thick,
-                {{-w * 0.25f, 1.3f, windowGaps(0)}, {w * 0.25f, 1.3f, windowGaps(0)}},
-                wallColor, wallHp, gid, true, true);
-        // Бокові стіни
-        addWall(false, cx - w * 0.5f, cz, d, gy, h, thick,
-                {{-d * 0.22f, 1.3f, windowGaps(0)}, {d * 0.22f, 1.3f, windowGaps(0)}},
-                wallColor, wallHp, gid, true, true);
-        addWall(false, cx + w * 0.5f, cz, d, gy, h, thick,
-                {{-d * 0.22f, 1.3f, windowGaps(0)}, {d * 0.22f, 1.3f, windowGaps(0)}},
-                wallColor, wallHp, gid, true, true);
-
-        // Дах
-        pushBox({cx, gy + h + 0.55f, cz}, {w + 1.0f, 1.1f, d + 1.0f}, roofColor, true, true, 180.0f, gid, false, false, 0);
-
-        // Стеля (світла, не заважає кулям)
-        pushBox({cx, gy + h - 0.03f, cz}, {w - thick, 0.05f, d - thick}, Color{232, 228, 216, 255}, true, false, 1.0f, gid, false, true, 0);
-
-        // --- Підлога першого поверху ---
-        pushBox({cx, gy + 0.06f, cz}, {w - thick, 0.12f, d - thick}, woodFloor, false, false, 999.0f, gid, false, false, 0);
-
-        // --- Перегородка між кімнатами (залишає передпокій біля дверей) ---
-        float partEnd = inF - 2.2f;
-        for (int l = 0; l < levels; ++l) {
-            float baseY = (l == 0) ? floorTop : gy + l * S;
-            float hgt = S - 0.2f - (l == 0 ? 0.12f : 0.0f);
-            addWall(false, px, (inB + partEnd) * 0.5f, partEnd - inB, baseY, hgt, 0.25f, {},
-                    Color{226, 219, 203, 255}, 90.0f, gid, false, false);
-        }
-
-        // --- Сходи та міжповерхові перекриття (міські багатоповерхівки) ---
-        for (int j = 0; j + 1 < levels; ++j) {
-            const int steps = 22;
-            float depth = std::min(0.28f, (inF - inB - 2.2f) / steps);
-            float run = depth * steps;
-            int col = j % 2;
-            bool fromFront = (j % 2 == 0);
-            float hx0 = inL + 0.1f + col * 1.45f;
-            float hx1 = hx0 + 1.3f;
-            // 1.2 м вільного майданчика перед першою сходинкою
-            float hz0 = fromFront ? inF - 1.2f - run : inB + 1.2f;
-            float hz1 = fromFront ? inF - 1.2f : inB + 1.2f + run;
-            float base = (j == 0) ? floorTop : gy + j * S;
-            float topY = gy + (j + 1) * S;
-            float rise = (topY - base) / steps;
-            for (int m = 0; m < steps; ++m) {
-                float zc = fromFront ? inF - 1.2f - depth * (m + 0.5f) : inB + 1.2f + depth * (m + 0.5f);
-                float hh = rise * (m + 1);
-                pushBox({(hx0 + hx1) * 0.5f, base + hh * 0.5f, zc}, {1.3f, hh, depth}, Color{150, 146, 138, 255},
-                        false, false, 999.0f, gid, false, false, 0);
-            }
-            auto slab = [&](float x0, float x1, float z0, float z1) {
-                if (x1 - x0 < 0.05f || z1 - z0 < 0.05f) return;
-                pushBox({(x0 + x1) * 0.5f, topY - 0.15f, (z0 + z1) * 0.5f}, {x1 - x0, 0.3f, z1 - z0},
-                        Color{158, 155, 148, 255}, false, false, 999.0f, gid, false, false, 0);
-            };
-            slab(inL, hx0, inB, inF);
-            slab(hx1, inR, inB, inF);
-            slab(hx0, hx1, inB, hz0);
-            slab(hx0, hx1, hz1, inF);
-        }
-
-        // --- Меблі ---
-        float rl = px + 0.2f;
-        float rr = inR;
-        auto chair = [&](float x, float z, float backDir, float baseY, Color col) {
-            item(x, z, 0.42f, 0.05f, 0.42f, 0.45f, baseY, col);
-            item(x, z + backDir * 0.19f, 0.42f, 0.45f, 0.05f, 0.5f, baseY, col);
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                    item(x + sx * 0.18f, z + sz * 0.18f, 0.04f, 0.45f, 0.04f, 0.0f, baseY, darkWood, 20.0f);
-        };
-        auto bedroom = [&](float baseY, float xmin, float xmax, int vr) {
-            if (xmax - xmin < 3.2f) {
-                // Тісна кімната — склад: ящики та полиця
-                item(xmin + 0.5f, inB + 0.5f, 0.8f, 0.8f, 0.8f, 0.0f, baseY, Color{140, 106, 62, 255}, 60.0f);
-                item(xmin + 0.5f, inB + 1.4f, 0.7f, 0.55f, 0.7f, 0.0f, baseY, Color{132, 100, 58, 255}, 60.0f);
-                item(xmax - 0.25f, inB + 1.5f, 0.35f, 1.9f, 1.4f, 0.0f, baseY, darkWood, 55.0f);
-                return;
-            }
-            Color bed = bedding[vr % 4];
-            float bx = xmin + 0.75f;
-            item(bx, inB + 1.15f, 1.2f, 0.4f, 2.2f, 0.0f, baseY, wood, 60.0f);
-            item(bx, inB + 0.06f, 1.25f, 0.95f, 0.08f, 0.0f, baseY, darkWood, 50.0f);
-            item(bx, inB + 1.2f, 1.1f, 0.18f, 2.0f, 0.4f, baseY, Color{226, 226, 230, 255}, 30.0f);
-            item(bx, inB + 0.45f, 0.8f, 0.12f, 0.4f, 0.58f, baseY, Color{245, 245, 245, 255}, 20.0f);
-            item(bx, inB + 1.65f, 1.12f, 0.06f, 1.3f, 0.58f, baseY, bed, 20.0f);
-            item(xmin + 1.8f, inB + 0.3f, 0.45f, 0.5f, 0.45f, 0.0f, baseY, wood, 35.0f);
-            decorItem(xmin + 1.8f, inB + 0.3f, 0.14f, 0.26f, 0.14f, 0.5f, baseY, Color{255, 226, 150, 255});
-            item(xmax - 0.75f, inB + 0.4f, 1.3f, 2.0f, 0.6f, 0.0f, baseY, darkWood, 80.0f);
-            // письмовий стіл зі стільцем
-            float dx = xmax - 1.1f;
-            item(dx, inF - 0.5f, 1.3f, 0.05f, 0.65f, 0.72f, baseY, wood, 35.0f);
-            item(dx - 0.6f, inF - 0.5f, 0.05f, 0.72f, 0.6f, 0.0f, baseY, wood, 35.0f);
-            item(dx + 0.6f, inF - 0.5f, 0.05f, 0.72f, 0.6f, 0.0f, baseY, wood, 35.0f);
-            chair(dx, inF - 1.2f, 1.0f, baseY, darkWood);
-            // книжкова шафа з книжками
-            float sz0 = cz + 0.6f;
-            item(xmin + 0.2f, sz0, 0.35f, 1.9f, 1.5f, 0.0f, baseY, darkWood, 55.0f);
-            for (int b = 0; b < 8; ++b) {
-                Color bc{static_cast<unsigned char>(90 + (b * 37 + vr * 23) % 140),
-                         static_cast<unsigned char>(70 + (b * 59 + vr * 11) % 120),
-                         static_cast<unsigned char>(60 + (b * 83) % 130), 255};
-                decorItem(xmin + 0.40f, sz0 - 0.55f + b * 0.16f, 0.06f, 0.28f, 0.1f, 0.45f + (b % 3) * 0.45f, baseY, bc);
-            }
-            decorItem((xmin + xmax) * 0.5f, cz + 0.2f, 1.8f, 0.02f, 1.3f, 0.0f, baseY, Color{110, 70, 60, 255});
-        };
-        auto living = [&](float baseY, int vr) {
-            Color sofa = sofaCol[vr % 3];
-            float sx0 = rl + 1.9f;
-            item(sx0, inB + 0.5f, 1.8f, 0.42f, 0.9f, 0.0f, baseY, sofa, 70.0f);
-            item(sx0 - 1.0f, inB + 0.5f, 0.2f, 0.65f, 0.9f, 0.0f, baseY, sofa, 70.0f);
-            item(sx0 + 1.0f, inB + 0.5f, 0.2f, 0.65f, 0.9f, 0.0f, baseY, sofa, 70.0f);
-            item(sx0, inB + 0.12f, 2.2f, 0.85f, 0.2f, 0.0f, baseY, sofa, 70.0f);
-            item(sx0, inB + 2.0f, 1.0f, 0.38f, 0.5f, 0.0f, baseY, wood, 40.0f);
-            item(sx0, inB + 2.0f, 1.1f, 0.04f, 0.58f, 0.38f, baseY, darkWood, 40.0f);
-            // телевізор на тумбі
-            item(rr - 0.3f, inB + 2.4f, 0.45f, 0.5f, 1.3f, 0.0f, baseY, darkWood, 55.0f);
-            item(rr - 0.3f, inB + 2.4f, 0.06f, 0.6f, 1.0f, 0.5f, baseY, Color{22, 24, 28, 255}, 30.0f);
-            decorItem(rr - 0.34f, inB + 2.4f, 0.02f, 0.52f, 0.9f, 0.54f, baseY, Color{40, 60, 80, 255});
-            decorItem(sx0, inB + 2.4f, 2.6f, 0.02f, 1.8f, 0.0f, baseY, Color{120, 40, 38, 255});
-            // обідній стіл зі стільцями
-            float tx = rl + 2.1f, tz = inF - 2.7f;
-            item(tx, tz, 1.5f, 0.06f, 0.9f, 0.72f, baseY, wood, 45.0f);
-            for (int a = -1; a <= 1; a += 2)
-                for (int b = -1; b <= 1; b += 2)
-                    item(tx + a * 0.68f, tz + b * 0.38f, 0.07f, 0.72f, 0.07f, 0.0f, baseY, darkWood, 25.0f);
-            chair(tx - 0.4f, tz - 0.75f, -1.0f, baseY, wood);
-            chair(tx + 0.4f, tz - 0.75f, -1.0f, baseY, wood);
-            chair(tx - 0.4f, tz + 0.75f, 1.0f, baseY, wood);
-            chair(tx + 0.4f, tz + 0.75f, 1.0f, baseY, wood);
-            // кухня вздовж правої стіни
-            decorItem(rr - 1.1f, inF - 2.0f, 2.2f, 0.015f, 4.0f, 0.0f, baseY, Color{206, 214, 218, 255});
-            item(rr - 0.35f, inF - 2.2f, 0.65f, 0.9f, 2.2f, 0.0f, baseY, Color{224, 220, 210, 255}, 80.0f);
-            item(rr - 0.35f, inF - 2.2f, 0.7f, 0.05f, 2.25f, 0.9f, baseY, Color{58, 58, 62, 255}, 60.0f);
-            decorItem(rr - 0.35f, inF - 2.7f, 0.5f, 0.02f, 0.6f, 0.95f, baseY, Color{170, 175, 180, 255});
-            item(rr - 0.35f, inF - 3.55f, 0.62f, 0.92f, 0.62f, 0.0f, baseY, Color{40, 40, 44, 255}, 90.0f);
-            for (int a = 0; a < 4; ++a)
-                decorItem(rr - 0.35f + ((a % 2) ? 0.14f : -0.14f), inF - 3.55f + ((a / 2) ? 0.14f : -0.14f),
-                          0.16f, 0.02f, 0.16f, 0.92f, baseY, Color{16, 16, 18, 255}, 1);
-            item(rr - 0.45f, inF - 0.55f, 0.72f, 1.8f, 0.72f, 0.0f, baseY, Color{232, 232, 236, 255}, 90.0f);
-            item(rr - 0.2f, inF - 2.2f, 0.35f, 0.7f, 2.0f, 1.5f, baseY, wood, 45.0f);
-            // декор
-            decorItem(sx0, inB + 0.03f, 0.9f, 0.6f, 0.04f, 1.5f, baseY, Color{84, 112, 142, 255});
-            item(rr - 0.35f, inB + 0.4f, 0.3f, 0.35f, 0.3f, 0.0f, baseY, Color{150, 90, 60, 255}, 20.0f, 1);
-            item(rr - 0.35f, inB + 0.4f, 0.45f, 0.6f, 0.45f, 0.35f, baseY, Color{60, 120, 56, 255}, 15.0f);
-        };
-
-        living(floorTop, variant);
-        for (int l = 0; l < levels; ++l) {
-            float baseY = (l == 0) ? floorTop : gy + l * S;
-            float xmin = inL + (levels > 1 ? 3.1f : 0.15f);
-            float xmax = px - 0.2f;
-            if (l == 0) {
-                bedroom(baseY, xmin, xmax, variant);
-            } else {
-                bedroom(baseY, rl, rr, variant + l);
-                bedroom(baseY, xmin, xmax, variant + l + 1);
-            }
-            // лампа під стелею
-            decorItem((rl + rr) * 0.5f, cz, 0.35f, 0.1f, 0.35f, S - 0.25f - (l == 0 ? 0.12f : 0.0f), baseY, Color{255, 236, 170, 255});
-            decorItem((xmin + xmax) * 0.5f, cz, 0.3f, 0.1f, 0.3f, S - 0.25f - (l == 0 ? 0.12f : 0.0f), baseY, Color{255, 236, 170, 255});
-        }
-
-        // відчинені двері
-        decorItem(cx - 0.7f, inF - 0.6f, 0.05f, 2.0f, 0.9f, 0.0f, floorTop, Color{110, 75, 48, 255});
-
-        // --- Зовнішні деталі ---
-        pushBox({cx, gy + 0.06f, cz + d * 0.5f + 0.7f}, {2.0f, 0.12f, 0.9f}, Color{140, 138, 130, 255}, false, false, 999.0f, gid, false, false, 0);
-        if (!city) {
-            pushBox({cx + w * 0.3f, gy + h + 1.1f + 1.0f, cz - d * 0.2f}, {0.9f, 2.2f, 0.9f}, Color{132, 70, 54, 255}, true, false, 1.0f, gid, false, true, 0);
-        }
-        // лава біля дверей, бочки та ящики
-        float lx = cx + 2.4f, lz = cz + d * 0.5f + 0.9f;
-        pushBox({lx, gy + 0.5f, lz}, {1.5f, 0.08f, 0.4f}, wood, false, true, 40.0f, -1, false, false, 0);
-        pushBox({lx - 0.6f, gy + 0.23f, lz}, {0.08f, 0.45f, 0.35f}, darkWood, false, true, 30.0f, -1, false, false, 0);
-        pushBox({lx + 0.6f, gy + 0.23f, lz}, {0.08f, 0.45f, 0.35f}, darkWood, false, true, 30.0f, -1, false, false, 0);
-        float bxp = cx - w * 0.5f - 1.4f, bzp = cz + (variant % 2 ? 1.5f : -1.5f);
-        pushBox({bxp, gy + 0.5f, bzp}, {0.62f, 1.0f, 0.62f}, Color{58, 86, 112, 255}, false, true, 70.0f, -1, false, false, 1);
-        pushBox({bxp + 0.7f, gy + 0.5f, bzp + 0.15f}, {0.62f, 1.0f, 0.62f}, Color{120, 54, 40, 255}, false, true, 70.0f, -1, false, false, 1);
-        pushBox({bxp, gy + 0.4f, bzp + 0.9f}, {0.8f, 0.8f, 0.8f}, Color{140, 106, 62, 255}, false, true, 60.0f, -1, false, false, 0);
-    };
-
-    auto addCover = [&](float cx, float cz, float w, float h, float d, Color color, float hp = 90.0f) {
-        float gy = GetHeightAt(cx, cz);
-        boxes_.push_back({{cx, gy + h * 0.5f, cz}, {w, h, d}, color, false, true, false, hp, hp, -1});
-    };
-
-    Color roofCol = (mapId_ == "snow") ? Color{198, 206, 214, 255}
-                  : (mapId_ == "desert" || mapId_ == "canyon") ? Color{168, 134, 96, 255}
-                  : (mapId_ == "city") ? Color{88, 92, 96, 255}
-                  : Color{118, 56, 44, 255};
-
-    Color wallA = (mapId_ == "desert" || mapId_ == "canyon") ? Color{212, 188, 146, 255}
-                : (mapId_ == "snow") ? Color{182, 188, 194, 255}
-                : (mapId_ == "city") ? Color{144, 148, 152, 255}
-                : Color{198, 190, 174, 255};
-
-    Color wallB = (mapId_ == "city") ? Color{122, 126, 132, 255} : Color{176, 118, 96, 255};
-
-    int houseCount = (mapId_ == "city") ? 14 : (mapId_ == "forest" ? 6 : 9);
-    const Vector2 slots[] = {
-        {-28.0f, -24.0f}, {30.0f, -26.0f}, {-32.0f, 28.0f}, {34.0f, 30.0f},
-        {-76.0f, -22.0f}, {78.0f, -24.0f}, {-80.0f, 36.0f}, {84.0f, 36.0f},
-        {24.0f, -84.0f}, {-26.0f, 90.0f}, {-64.0f, -72.0f}, {68.0f, -76.0f},
-        {-64.0f, 82.0f}, {68.0f, 86.0f}
-    };
-
-    for (int i = 0; i < houseCount; ++i) {
-        float h = (mapId_ == "city") ? (7.0f + (i % 3) * 3.0f) : (4.4f + (i % 2) * 0.8f);
-        float w = 10.0f + (i % 3) * 1.8f;
-        float d = 8.2f + (i % 2) * 1.5f;
-        addDestructibleHouse(slots[i].x, slots[i].y, w, d, h, (i % 2 == 0) ? wallA : wallB, roofCol, i);
-    }
-
-    // Руйнівні бетонні блоки та ящики біля перехрестя
-    Color concrete = Color{130, 130, 126, 255};
-    Color crate = Color{140, 106, 62, 255};
-    addCover(-10.0f, -9.0f, 3.2f, 1.15f, 0.7f, concrete, 160.0f);
-    addCover(10.0f, -9.0f, 3.2f, 1.15f, 0.7f, concrete, 160.0f);
-    addCover(-10.0f, 9.0f, 3.2f, 1.15f, 0.7f, concrete, 160.0f);
-    addCover(10.0f, 9.0f, 3.2f, 1.15f, 0.7f, concrete, 160.0f);
-    addCover(-15.0f, 0.0f, 1.6f, 1.2f, 1.6f, crate, 70.0f);
-    addCover(15.0f, 0.0f, 1.8f, 1.4f, 1.6f, crate, 70.0f);
-    addCover(0.0f, -18.0f, 2.2f, 0.9f, 1.4f, crate, 70.0f);
-
-    // Сходинки/ящики
-    addCover(-4.0f, 12.0f, 2.0f, 0.7f, 2.0f, crate, 80.0f);
-    addCover(-1.8f, 12.0f, 2.0f, 1.4f, 2.0f, crate, 80.0f);
-
-    // ===== Етап 11: вуличні ліхтарі, мішки з піском, розбиті авто =====
-    {
-        auto prop = [&](float x, float z, float sx, float sy, float sz, float elev, Color col, float hp, bool decor, unsigned char shape) {
-            float gy = GetHeightAt(x, z);
-            WorldBox b;
-            b.center = {x, gy + elev + sy * 0.5f, z};
-            b.size = {sx, sy, sz};
-            b.color = col;
-            b.isRoof = decor;
-            b.decor = decor;
-            b.structural = false;
-            b.destructible = !decor;
-            b.hp = b.maxHp = hp;
-            b.shape = shape;
-            boxes_.push_back(b);
-        };
-        for (int k = -3; k <= 3; ++k) {
-            float lx = k * 28.0f;
-            float roadZ = (mapId_ == "city") ? 0.0f : std::sin(lx * 0.0045f) * 38.0f;
-            for (int side = -1; side <= 1; side += 2) {
-                float lz = roadZ + side * 7.6f;
-                prop(lx, lz, 0.18f, 5.2f, 0.18f, 0.0f, Color{52, 54, 58, 255}, 60.0f, false, 1);
-                prop(lx, lz - side * 0.5f, 0.9f, 0.12f, 0.35f, 5.1f, Color{66, 68, 72, 255}, 1.0f, true, 0);
-                prop(lx, lz - side * 0.5f, 0.6f, 0.08f, 0.25f, 5.0f, Color{255, 240, 190, 255}, 1.0f, true, 0);
-            }
-        }
-        Color sand{194, 170, 120, 255};
-        const Vector2 bags[] = {{-6.0f, -14.0f}, {6.0f, -14.0f}, {-18.0f, 6.0f}, {18.0f, 6.0f}};
-        for (const auto& bg : bags) {
-            prop(bg.x, bg.y, 2.4f, 0.4f, 0.7f, 0.0f, sand, 80.0f, false, 0);
-            prop(bg.x, bg.y, 2.0f, 0.4f, 0.65f, 0.4f, Color{184, 160, 112, 255}, 80.0f, false, 0);
-        }
-        const Vector2 cars[] = {{12.0f, -4.0f}, {-44.0f, 6.0f}, {52.0f, 12.0f}};
-        for (size_t i = 0; i < 3; ++i) {
-            float x = cars[i].x, z = cars[i].y;
-            Color body = (i % 2) ? Color{74, 82, 70, 255} : Color{96, 52, 44, 255};
-            prop(x, z, 4.2f, 0.8f, 1.8f, 0.35f, body, 150.0f, false, 0);
-            prop(x - 0.2f, z, 2.0f, 0.65f, 1.6f, 1.15f, Color{50, 56, 62, 255}, 90.0f, false, 0);
-            for (int a = -1; a <= 1; a += 2)
-                for (int b = -1; b <= 1; b += 2)
-                    prop(x + a * 1.35f, z + b * 0.9f, 0.7f, 0.35f, 0.7f, 0.0f, Color{24, 24, 26, 255}, 40.0f, false, 1);
-        }
-    }
-
-    // Дерева / кактуси / скелі залежно від карти
-    int treeCount = (mapId_ == "forest") ? 180 : (mapId_ == "desert" || mapId_ == "canyon" || mapId_ == "city" ? 35 : 95);
-    Color crownCol = (mapId_ == "snow") ? Color{198, 212, 218, 255}
-                   : (mapId_ == "desert" || mapId_ == "canyon") ? Color{96, 118, 62, 255}
-                   : (mapId_ == "isle") ? Color{52, 118, 52, 255}
-                   : Color{56, 86, 46, 255};
-
-    for (int i = 0; i < treeCount; ++i) {
-        float angle = HashFloat(static_cast<uint32_t>(i * 17 + 3)) * 6.2831853f;
-        float dist = 52.0f + HashFloat(static_cast<uint32_t>(i * 31 + 11)) * 410.0f;
-        float tx = std::cos(angle) * dist;
-        float tz = std::sin(angle) * dist;
-        if (IsRoadAt(tx, tz) || IsInWater(tx, tz)) continue;
-
-        float gy = GetHeightAt(tx, tz);
-        float trunkH = 3.2f + HashFloat(static_cast<uint32_t>(i * 7 + 5)) * 2.4f;
-        float crownW = 3.0f + HashFloat(static_cast<uint32_t>(i * 13 + 9)) * 2.5f;
-        boxes_.push_back({{tx, gy + trunkH * 0.5f, tz}, {0.75f, trunkH, 0.75f}, Color{92, 66, 44, 255}, false, true, false, 95.0f, 95.0f, -1});
-        boxes_.push_back({{tx, gy + trunkH + crownW * 0.35f, tz}, {crownW, crownW * 0.9f, crownW}, crownCol, true, false, false, 999.0f, 999.0f, -1});
-    }
+Color Terrain::GetFogColor() const {
+    if (mapId_ == "mariupol") return Color{142, 162, 178, 255};
+    if (mapId_ == "avdiivka") return Color{150, 142, 132, 255};
+    return Color{138, 142, 144, 255};
 }
 
-bool Terrain::IsRoadAt(float x, float z) const {
-    if (mapId_ == "isle" || mapId_ == "mount") return false;
-    float roadCurveZ = (mapId_ == "city") ? 0.0f : std::sin(x * 0.0045f) * 38.0f;
-    float roadCurveX = (mapId_ == "city") ? 0.0f : std::sin(z * 0.0040f) * 32.0f;
-    bool mainEW = std::fabs(z - roadCurveZ) < 6.5f && std::fabs(x) < 1200.0f;
-    bool mainNS = std::fabs(x - roadCurveX) < 6.0f && std::fabs(z) < 1200.0f;
-    return mainEW || mainNS;
-}
-
-bool Terrain::IsInWater(float x, float z) const {
-    return GetHeightAt(x, z) < waterLevel_;
+Color Terrain::GetSunColor() const {
+    if (mapId_ == "mariupol") return Color{255, 240, 200, 255};
+    if (mapId_ == "avdiivka") return Color{255, 224, 178, 255};
+    return Color{245, 232, 202, 255};
 }
 
 float Terrain::GetHeightAt(float x, float z) const {
-    float h = 0.0f;
-    float distCenter = std::sqrt(x * x + z * z);
+    // Gentle real-world steppe undulation
+    float h = std::sin(x * 0.008f) * std::cos(z * 0.007f) * 1.4f
+            + std::sin(x * 0.022f + 1.2f) * std::sin(z * 0.019f - 0.5f) * 0.45f;
 
-    if (mapId_ == "city") {
-        // Майже рівне місто з плавними пагорбами на околиці
-        float edge = SmoothStep(380.0f, halfSize_, distCenter);
-        h = edge * edge * 14.0f;
-    } else if (mapId_ == "desert") {
-        h = std::sin(x * 0.0055f) * std::cos(z * 0.0050f) * 9.0f
-          + std::sin(x * 0.014f + z * 0.004f) * 3.8f;
-        h *= (0.15f + 0.85f * SmoothStep(45.0f, 180.0f, distCenter));
-    } else if (mapId_ == "mount") {
-        h = std::sin(x * 0.0048f) * std::cos(z * 0.0045f) * 26.0f
-          + std::fabs(std::sin((x - z) * 0.008f)) * 12.0f;
-        h *= (0.08f + 0.92f * SmoothStep(55.0f, 220.0f, distCenter));
-    } else if (mapId_ == "isle") {
-        float island = 1.0f - SmoothStep(180.0f, 430.0f, distCenter);
-        h = -4.5f + island * 11.5f + std::sin(x * 0.012f) * std::cos(z * 0.012f) * 2.2f * island;
-    } else if (mapId_ == "canyon") {
-        float ridge = SmoothStep(58.0f, 185.0f, std::fabs(x));
-        h = ridge * 26.0f + std::sin(z * 0.009f) * 3.5f + std::cos(x * 0.018f) * 1.8f;
-    } else if (mapId_ == "snow") {
-        h = std::sin(x * 0.0058f) * std::cos(z * 0.0052f) * 10.5f
-          + std::sin((x + z) * 0.011f) * 3.2f;
-        h *= (0.10f + 0.90f * SmoothStep(40.0f, 180.0f, distCenter));
-    } else {
-        // village, farm, forest
-        float amp = (mapId_ == "farm") ? 4.2f : (mapId_ == "forest" ? 9.5f : 7.2f);
-        h = std::sin(x * 0.0065f) * std::cos(z * 0.0058f) * amp
-          + std::sin((x + z) * 0.012f) * 2.6f
-          + std::cos((x * 0.021f) - (z * 0.017f)) * 1.1f;
-        h *= (0.12f + 0.88f * SmoothStep(35.0f, 175.0f, distCenter));
-        float edgeDist = std::max(std::fabs(x), std::fabs(z));
-        float ridge = SmoothStep(550.0f, halfSize_, edgeDist);
-        h += ridge * ridge * 28.0f;
+    // Flatten urban core so buildings sit firmly on streets
+    float coreDist = std::hypot(x, z);
+    if (coreDist < 260.0f) {
+        float flat = std::clamp(1.0f - (coreDist / 260.0f), 0.0f, 1.0f);
+        h *= (1.0f - flat * 0.85f);
     }
 
-    for (const auto& lake : lakes_) {
-        float dx = (x - lake.x) / lake.radiusX;
-        float dz = (z - lake.z) / lake.radiusZ;
-        float d = std::sqrt(dx * dx + dz * dz);
-        if (d < 1.35f) {
-            float carve = 1.0f - SmoothStep(0.35f, 1.30f, d);
-            h = h * (1.0f - carve) + (waterLevel_ - lake.depth) * carve;
+    if (mapId_ == "bakhmut") {
+        // Bakhmutka River channel running N-S near x = 48 + sin(z * 0.008) * 14
+        float riverX = 48.0f + std::sin(z * 0.008f) * 14.0f;
+        float rd = std::fabs(x - riverX);
+        if (rd < 24.0f) {
+            float t = 1.0f - rd / 24.0f;
+            h -= t * t * 3.8f;
+        }
+    } else if (mapId_ == "mariupol") {
+        // Azov Sea sloping down to the south (z > 205)
+        if (z > 195.0f) {
+            float t = std::clamp((z - 195.0f) / 65.0f, 0.0f, 1.0f);
+            h -= t * t * 5.2f;
+        }
+    } else if (mapId_ == "avdiivka") {
+        // Raised railway embankment crossing horizontally at z = -12
+        float railDist = std::fabs(z + 12.0f + std::sin(x * 0.005f) * 8.0f);
+        if (railDist < 12.0f) {
+            float t = 1.0f - railDist / 12.0f;
+            h += t * 1.9f;
         }
     }
 
     return h;
 }
 
+bool Terrain::IsRoadAt(float x, float z) const {
+    if (mapId_ == "bakhmut") {
+        if (std::fabs(x + 15.0f) < 6.0f && std::fabs(z) < 320.0f) return true;
+        if (std::fabs(x - 110.0f) < 5.5f && std::fabs(z) < 300.0f) return true;
+        if (std::fabs(z - 0.0f) < 6.0f && std::fabs(x) < 320.0f) return true;
+        if (std::fabs(z + 95.0f) < 5.5f && std::fabs(x) < 300.0f) return true;
+        if (std::fabs(z - 95.0f) < 5.5f && std::fabs(x) < 300.0f) return true;
+    } else if (mapId_ == "mariupol") {
+        // Wide boulevard near Drama Theater & coastal avenue
+        if (std::fabs(z - 0.0f) < 7.5f && std::fabs(x) < 360.0f) return true;
+        if (std::fabs(z - 155.0f) < 6.5f && std::fabs(x) < 360.0f) return true;
+        if (std::fabs(x + 40.0f) < 6.5f && z > -260.0f && z < 200.0f) return true;
+        if (std::fabs(x - 65.0f) < 6.0f && z > -260.0f && z < 200.0f) return true;
+    } else if (mapId_ == "avdiivka") {
+        if (std::fabs(x + 25.0f) < 6.5f && std::fabs(z) < 320.0f) return true;
+        if (std::fabs(x - 70.0f) < 5.5f && std::fabs(z) < 320.0f) return true;
+        if (std::fabs(z - 65.0f) < 6.0f && std::fabs(x) < 320.0f) return true;
+        if (std::fabs(z + 95.0f) < 6.0f && std::fabs(x) < 320.0f) return true;
+    }
+    return false;
+}
+
+bool Terrain::IsInWater(float x, float z) const {
+    if (mapId_ == "mariupol" && z > 218.0f) return true;
+    if (mapId_ == "bakhmut") {
+        float riverX = 48.0f + std::sin(z * 0.008f) * 14.0f;
+        if (std::fabs(x - riverX) < 16.0f && GetHeightAt(x, z) < waterLevel_ + 0.15f) return true;
+    }
+    for (const auto& l : lakes_) {
+        float dx = (x - l.x) / l.radiusX;
+        float dz = (z - l.z) / l.radiusZ;
+        if (dx * dx + dz * dz < 1.0f) return true;
+    }
+    return false;
+}
+
 Color Terrain::SampleTerrainColor(float x, float z, float h) const {
-    if (h < waterLevel_ - 0.1f) return Color{72, 92, 82, 255};
-    if (IsRoadAt(x, z)) return Color{92, 88, 82, 255};
+    if (IsRoadAt(x, z)) return Color{66, 68, 70, 255};
 
-    float patch = 0.5f + 0.5f * std::sin(x * 0.04f) * std::cos(z * 0.04f);
+    float noise = Hash2D(static_cast<int>(x * 0.18f), static_cast<int>(z * 0.18f), 7);
+    if (mapId_ == "mariupol") {
+        if (z > 188.0f && z <= 222.0f) return Color{192, 174, 134, 255}; // sandy Azov beach
+        if (z > 222.0f) return Color{62, 102, 128, 255};                 // seabed
+        if (x > 80.0f) return Color{static_cast<unsigned char>(92 + noise * 18), static_cast<unsigned char>(86 + noise * 16), static_cast<unsigned char>(82 + noise * 14), 255}; // industrial slag
+    }
+    if (mapId_ == "avdiivka") {
+        if (x < -45.0f && z < -35.0f) {
+            return Color{static_cast<unsigned char>(74 + noise * 18), static_cast<unsigned char>(72 + noise * 18), static_cast<unsigned char>(70 + noise * 16), 255}; // coke plant concrete/coal
+        }
+        float railDist = std::fabs(z + 12.0f + std::sin(x * 0.005f) * 8.0f);
+        if (railDist < 8.5f) return Color{98, 86, 74, 255}; // gravel ballast
+    }
+    if (mapId_ == "bakhmut") {
+        float riverX = 48.0f + std::sin(z * 0.008f) * 14.0f;
+        if (std::fabs(x - riverX) < 19.0f) return Color{78, 86, 72, 255}; // muddy riverbanks
+    }
 
-    if (mapId_ == "desert") {
-        return Color{static_cast<unsigned char>(198 + patch * 22), static_cast<unsigned char>(166 + patch * 20), static_cast<unsigned char>(108 + patch * 16), 255};
+    // Steppe grass + urban dirt patches
+    unsigned char r = static_cast<unsigned char>(82 + noise * 26 + std::clamp(h * 3.0f, -8.0f, 14.0f));
+    unsigned char g = static_cast<unsigned char>(94 + noise * 24 + std::clamp(h * 2.5f, -8.0f, 12.0f));
+    unsigned char b = static_cast<unsigned char>(64 + noise * 18);
+    return Color{r, g, b, 255};
+}
+
+void Terrain::GenerateLayout() {
+    boxes_.clear();
+    lakes_.clear();
+    rivers_.clear();
+    landmarks_.clear();
+    craters_.clear();
+    tireTracks_.clear();
+    fires_.clear();
+    dustClouds_.clear();
+    bfStats_ = {};
+
+    if (mapId_ == "bakhmut") BuildBakhmut();
+    else if (mapId_ == "mariupol") BuildMariupol();
+    else BuildAvdiivka();
+
+    // Pre-existing historical shell craters across the battlefield
+    for (int i = 0; i < 24; ++i) {
+        float cx = (Hash2D(i, 31, 88) - 0.5f) * 320.0f;
+        float cz = (Hash2D(i, 37, 92) - 0.5f) * 320.0f;
+        if (IsInWater(cx, cz)) continue;
+        float rad = 1.8f + Hash2D(i, 41, 96) * 3.4f;
+        AddCrater({cx, GetHeightAt(cx, cz), cz}, rad, false);
     }
-    if (mapId_ == "canyon") {
-        return (h > 10.0f)
-            ? Color{static_cast<unsigned char>(168 + patch * 24), static_cast<unsigned char>(96 + patch * 18), static_cast<unsigned char>(68 + patch * 12), 255}
-            : Color{static_cast<unsigned char>(188 + patch * 18), static_cast<unsigned char>(132 + patch * 16), static_cast<unsigned char>(86 + patch * 12), 255};
+}
+
+void Terrain::AddBuilding(float cx, float cz, float w, float d, int floors, bool damaged,
+                          Color wallCol, Color trimCol, Color roofCol, int& groupCounter, int seed, bool photoRef) {
+    int gid = groupCounter++;
+    float baseY = GetHeightAt(cx, cz);
+    float floorH = 3.2f;
+    float wallT = 0.55f;
+
+    for (int f = 0; f < floors; ++f) {
+        float fy = baseY + f * floorH;
+        bool topDamaged = damaged && (f >= floors - 1);
+        bool midDamaged = damaged && (f == floors - 2) && (Hash2D(seed, f, 11) > 0.35f);
+
+        // Floor slab
+        boxes_.push_back({
+            {cx, fy + 0.18f, cz},
+            {w, 0.36f, d},
+            trimCol, false, false, false, 999.0f, 999.0f, gid, false, false, 0,
+            static_cast<unsigned char>(f == 0 ? 0 : 1), false
+        });
+
+        // 4 outer walls with doorway/breach openings
+        auto addWall = [&](Vector3 c, Vector3 s, bool canSkip) {
+            if (canSkip && (topDamaged || midDamaged)) return;
+            boxes_.push_back({
+                c, s, wallCol, false, true, false, 180.0f, 180.0f, gid, true, false, 0, 0, false
+            });
+        };
+
+        float wy = fy + floorH * 0.5f;
+        // Front (+Z) and Back (-Z)
+        addWall({cx - w * 0.28f, wy, cz + d * 0.5f}, {w * 0.42f, floorH, wallT}, false);
+        addWall({cx + w * 0.28f, wy, cz + d * 0.5f}, {w * 0.42f, floorH, wallT}, topDamaged);
+        addWall({cx, wy, cz - d * 0.5f}, {w, floorH, wallT}, midDamaged);
+        // Left (-X) and Right (+X)
+        addWall({cx - w * 0.5f, wy, cz}, {wallT, floorH, d}, topDamaged && (seed % 2 == 0));
+        addWall({cx + w * 0.5f, wy, cz}, {wallT, floorH, d}, topDamaged && (seed % 2 == 1));
+
+        // Window sill / facade trim (LOD 1)
+        boxes_.push_back({
+            {cx, fy + floorH - 0.25f, cz + d * 0.5f + 0.08f},
+            {w + 0.25f, 0.30f, 0.22f},
+            trimCol, false, false, false, 50.0f, 50.0f, gid, false, true, 0, 1, false
+        });
+
+        // Interior stairs between floors
+        if (f < floors - 1 && !topDamaged) {
+            boxes_.push_back({
+                {cx - w * 0.26f, fy + floorH * 0.5f, cz - d * 0.22f},
+                {2.2f, 0.35f, 3.6f},
+                Color{98, 96, 92, 255}, false, false, false, 999.0f, 999.0f, gid, false, false, 0, 2, false
+            });
+        }
     }
-    if (mapId_ == "snow") {
-        return Color{static_cast<unsigned char>(214 + patch * 22), static_cast<unsigned char>(224 + patch * 18), static_cast<unsigned char>(234 + patch * 14), 255};
+
+    // Roof (partial/collapsed if damaged)
+    float ry = baseY + floors * floorH + 0.2f;
+    if (!damaged) {
+        boxes_.push_back({
+            {cx, ry, cz},
+            {w + 0.6f, 0.45f, d + 0.6f},
+            roofCol, true, true, false, 240.0f, 240.0f, gid, true, false, 0, 0, false
+        });
+    } else {
+        boxes_.push_back({
+            {cx - w * 0.22f, ry - 0.4f, cz},
+            {w * 0.48f, 0.40f, d * 0.65f},
+            Color{76, 74, 72, 255}, true, true, false, 160.0f, 160.0f, gid, true, false, 0, 0, false
+        });
+        AddRubblePile(cx + w * 0.25f, cz + d * 0.48f, 4.5f, 6, seed);
     }
-    if (mapId_ == "city") {
-        return Color{static_cast<unsigned char>(104 + patch * 18), static_cast<unsigned char>(106 + patch * 18), static_cast<unsigned char>(108 + patch * 16), 255};
+}
+
+void Terrain::AddIndustrialHall(float cx, float cz, float w, float d, float h, bool damaged, Color col, int& groupCounter, bool photoRef) {
+    int gid = groupCounter++;
+    float baseY = GetHeightAt(cx, cz);
+    Color trim{58, 62, 66, 255};
+    Color roofCol{72, 74, 78, 255};
+
+    // Heavy structural pillars/walls
+    boxes_.push_back({{cx, baseY + h * 0.5f, cz - d * 0.5f}, {w, h, 0.9f}, col, false, true, false, 520, 520, gid, true, false, 0, 0, false});
+    boxes_.push_back({{cx - w * 0.5f, baseY + h * 0.5f, cz}, {0.9f, h, d}, col, false, true, false, 520, 520, gid, true, false, 0, 0, false});
+    boxes_.push_back({{cx + w * 0.5f, baseY + h * 0.5f, cz}, {0.9f, h, d}, col, false, true, false, 520, 520, gid, true, false, 0, 0, false});
+    // Front doorway split
+    boxes_.push_back({{cx - w * 0.30f, baseY + h * 0.5f, cz + d * 0.5f}, {w * 0.40f, h, 0.9f}, col, false, true, false, 520, 520, gid, true, false, 0, 0, false});
+    boxes_.push_back({{cx + w * 0.30f, baseY + h * 0.5f, cz + d * 0.5f}, {w * 0.40f, h, 0.9f}, col, false, true, false, 520, 520, gid, true, false, 0, 0, false});
+    boxes_.push_back({{cx, baseY + h - 1.2f, cz + d * 0.5f}, {w * 0.24f, 2.4f, 0.9f}, trim, false, false, false, 400, 400, gid, false, false, 0, 0, false});
+
+    // Roof girders
+    if (!damaged) {
+        boxes_.push_back({{cx, baseY + h + 0.35f, cz}, {w + 1.0f, 0.7f, d + 1.0f}, roofCol, true, true, false, 600, 600, gid, true, false, 0, 0, false});
+    } else {
+        boxes_.push_back({{cx - w * 0.2f, baseY + h + 0.35f, cz}, {w * 0.55f, 0.7f, d + 0.8f}, roofCol, true, true, false, 420, 420, gid, true, false, 0, 0, false});
+        AddRubblePile(cx + w * 0.18f, cz, 7.0f, 8, gid);
     }
-    if (mapId_ == "isle" && h < waterLevel_ + 1.8f) {
-        return Color{208, 192, 138, 255};
+}
+
+void Terrain::AddSmokestack(float x, float z, float radius, float height, Color col) {
+    float y = GetHeightAt(x, z);
+    boxes_.push_back({{x, y + height * 0.5f, z}, {radius * 2.0f, height, radius * 2.0f}, col, false, false, false, 9999, 9999, -1, false, false, 1, 0, false});
+    // Red/white aviation warning stripes near top
+    boxes_.push_back({{x, y + height - 3.5f, z}, {radius * 2.12f, 2.2f, radius * 2.12f}, Color{188, 56, 48, 255}, false, false, false, 9999, 9999, -1, false, true, 1, 0, false});
+    boxes_.push_back({{x, y + height - 8.5f, z}, {radius * 2.10f, 2.2f, radius * 2.10f}, Color{225, 222, 218, 255}, false, false, false, 9999, 9999, -1, false, true, 1, 0, false});
+}
+
+void Terrain::AddCoolingTower(float x, float z, float radius, float height) {
+    float y = GetHeightAt(x, z);
+    Color conc{138, 136, 132, 255};
+    Color darkConc{106, 104, 100, 255};
+    boxes_.push_back({{x, y + height * 0.30f, z}, {radius * 2.0f, height * 0.60f, radius * 2.0f}, conc, false, false, false, 9999, 9999, -1, false, false, 1, 0, false});
+    boxes_.push_back({{x, y + height * 0.78f, z}, {radius * 1.56f, height * 0.44f, radius * 1.56f}, darkConc, false, false, false, 9999, 9999, -1, false, false, 1, 0, false});
+}
+
+void Terrain::AddBridge(float cx, float cz, float w, float d, bool alongX) {
+    float y = waterLevel_ + 2.4f;
+    Color deck{86, 88, 90, 255};
+    Color rail{112, 114, 118, 255};
+    boxes_.push_back({{cx, y, cz}, {w, 0.7f, d}, deck, false, false, false, 9999, 9999, -1, false, false, 0, 0, false});
+    if (alongX) {
+        boxes_.push_back({{cx, y + 0.85f, cz - d * 0.46f}, {w, 1.0f, 0.45f}, rail, false, true, false, 200, 200, -1, false, false, 0, 1, false});
+        boxes_.push_back({{cx, y + 0.85f, cz + d * 0.46f}, {w, 1.0f, 0.45f}, rail, false, true, false, 200, 200, -1, false, false, 0, 1, false});
+    } else {
+        boxes_.push_back({{cx - w * 0.46f, y + 0.85f, cz}, {0.45f, 1.0f, d}, rail, false, true, false, 200, 200, -1, false, false, 0, 1, false});
+        boxes_.push_back({{cx + w * 0.46f, y + 0.85f, cz}, {0.45f, 1.0f, d}, rail, false, true, false, 200, 200, -1, false, false, 0, 1, false});
     }
-    if (h > 14.0f) {
-        return Color{116, 114, 100, 255};
+}
+
+void Terrain::AddTree(float x, float z, float scale, bool autumnal, bool burnt) {
+    float y = GetHeightAt(x, z);
+    Color trunk = burnt ? Color{42, 38, 36, 255} : Color{86, 62, 44, 255};
+    float th = 4.6f * scale;
+    boxes_.push_back({{x, y + th * 0.5f, z}, {0.55f * scale, th, 0.55f * scale}, trunk, false, false, false, 200, 200, -1, false, false, 1, 1, true});
+    if (!burnt) {
+        Color c1 = autumnal ? Color{138, 108, 48, 255} : Color{54, 88, 46, 255};
+        Color c2 = autumnal ? Color{156, 86, 42, 255} : Color{68, 106, 52, 255};
+        boxes_.push_back({{x, y + th * 0.92f, z}, {3.6f * scale, 2.8f * scale, 3.6f * scale}, c1, false, false, false, 50, 50, -1, false, true, 1, 1, true});
+        boxes_.push_back({{x, y + th * 1.24f, z}, {2.4f * scale, 2.2f * scale, 2.4f * scale}, c2, false, false, false, 50, 50, -1, false, true, 1, 2, true});
     }
-    return Color{static_cast<unsigned char>(68 + patch * 24), static_cast<unsigned char>(92 + patch * 26), static_cast<unsigned char>(52 + patch * 12), 255};
+}
+
+void Terrain::AddGrassCluster(float x, float z, float scale) {
+    float y = GetHeightAt(x, z);
+    Color gCol{74, 106, 54, 255};
+    boxes_.push_back({{x, y + 0.35f * scale, z}, {1.2f * scale, 0.7f * scale, 0.16f * scale}, gCol, false, false, false, 10, 10, -1, false, true, 0, 2, true});
+    boxes_.push_back({{x, y + 0.32f * scale, z}, {0.16f * scale, 0.65f * scale, 1.2f * scale}, gCol, false, false, false, 10, 10, -1, false, true, 0, 2, true});
+}
+
+void Terrain::AddRubblePile(float x, float z, float radius, int count, int seed) {
+    float baseY = GetHeightAt(x, z);
+    for (int i = 0; i < count; ++i) {
+        float ox = (Hash2D(seed + i, i, 3) - 0.5f) * radius * 2.0f;
+        float oz = (Hash2D(i, seed + i, 5) - 0.5f) * radius * 2.0f;
+        float s = 0.65f + Hash2D(seed, i, 9) * 1.4f;
+        Color c = (i % 2 == 0) ? Color{112, 106, 98, 255} : Color{86, 80, 76, 255};
+        boxes_.push_back({{x + ox, baseY + s * 0.35f, z + oz}, {s * 1.2f, s * 0.7f, s}, c, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+    }
+}
+
+void Terrain::AddBarricade(float x, float z, float yaw, bool concrete) {
+    float y = GetHeightAt(x, z);
+    Color c = concrete ? Color{134, 134, 130, 255} : Color{148, 132, 98, 255};
+    bool horiz = std::fabs(std::cos(yaw)) > 0.7f;
+    Vector3 sz = horiz ? Vector3{3.2f, 1.1f, 0.75f} : Vector3{0.75f, 1.1f, 3.2f};
+    boxes_.push_back({{x, y + 0.55f, z}, sz, c, false, true, false, 260, 260, -1, false, false, 0, 1, false});
+}
+
+void Terrain::AddTrenchLine(float x1, float z1, float x2, float z2) {
+    int steps = 6;
+    for (int i = 0; i < steps; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(steps - 1);
+        float px = x1 + (x2 - x1) * t;
+        float pz = z1 + (z2 - z1) * t;
+        float y = GetHeightAt(px, pz);
+        boxes_.push_back({{px, y + 0.52f, pz}, {2.6f, 1.05f, 0.9f}, Color{138, 122, 88, 255}, false, true, false, 180, 180, -1, false, false, 0, 1, false});
+    }
+}
+
+void Terrain::AddStreetLamp(float x, float z) {
+    float y = GetHeightAt(x, z);
+    boxes_.push_back({{x, y + 3.0f, z}, {0.18f, 6.0f, 0.18f}, Color{54, 58, 62, 255}, false, false, false, 120, 120, -1, false, true, 1, 2, false});
+    boxes_.push_back({{x + 0.45f, y + 5.95f, z}, {0.95f, 0.18f, 0.25f}, Color{225, 220, 190, 255}, false, false, false, 50, 50, -1, false, true, 0, 2, false});
+}
+
+void Terrain::AddWreckedCar(float x, float z, bool alongX) {
+    float y = GetHeightAt(x, z);
+    Color burnt{52, 48, 46, 255};
+    Vector3 body = alongX ? Vector3{4.0f, 0.95f, 1.9f} : Vector3{1.9f, 0.95f, 4.0f};
+    Vector3 cab  = alongX ? Vector3{2.1f, 0.72f, 1.75f} : Vector3{1.75f, 0.72f, 2.1f};
+    boxes_.push_back({{x, y + 0.55f, z}, body, burnt, false, false, false, 400, 400, -1, false, false, 0, 1, false});
+    boxes_.push_back({{x, y + 1.32f, z}, cab, Color{42, 40, 38, 255}, false, false, false, 400, 400, -1, false, true, 0, 2, false});
+}
+
+void Terrain::AddContainer(float x, float z, float w, float h, float d, Color col) {
+    float y = GetHeightAt(x, z);
+    boxes_.push_back({{x, y + h * 0.5f, z}, {w, h, d}, col, false, false, false, 600, 600, -1, false, false, 0, 1, false});
+}
+
+
+// Photo-referenced Soviet-era brick khrushchyovka / panel apartment block:
+// recessed dark window grids, protruding concrete balconies, entrance canopies, parapet & elevator penthouse.
+void Terrain::AddKhrushchyovka(float cx, float cz, float w, float d, int floors, bool damaged,
+                               Color wallCol, int& groupCounter, int seed) {
+    Color trim{112, 110, 106, 255};
+    Color roof{76, 74, 72, 255};
+    AddBuilding(cx, cz, w, d, floors, damaged, wallCol, trim, roof, groupCounter, seed, false);
+
+    float baseY = GetHeightAt(cx, cz);
+    float floorH = 3.2f;
+    Color winDark{34, 42, 48, 255};
+    Color balcCol{172, 168, 162, 255};
+    Color canopyCol{82, 84, 86, 255};
+
+    int cols = std::max(3, static_cast<int>(w / 3.8f));
+    for (int f = 0; f < floors; ++f) {
+        bool destroyedFloor = damaged && (f >= floors - 1);
+        if (destroyedFloor) continue;
+        float wy = baseY + f * floorH + floorH * 0.55f;
+        for (int c = 0; c < cols; ++c) {
+            float wx = cx - w * 0.42f + (w * 0.84f) * (static_cast<float>(c) / (cols - 1));
+            // Recessed dark window frames on front (+Z) and back (-Z)
+            boxes_.push_back({{wx, wy, cz + d * 0.5f + 0.30f}, {1.35f, 1.45f, 0.14f}, winDark, false, false, false, 10, 10, -1, false, true, 0, 1, false, true});
+            boxes_.push_back({{wx, wy, cz - d * 0.5f - 0.30f}, {1.35f, 1.45f, 0.14f}, winDark, false, false, false, 10, 10, -1, false, true, 0, 2, false, true});
+
+            // Protruding concrete balconies on alternating bays (floors 2+)
+            if (f >= 1 && (c % 2 == 0)) {
+                boxes_.push_back({{wx, baseY + f * floorH + 0.36f, cz + d * 0.5f + 0.92f}, {2.2f, 0.22f, 1.25f}, balcCol, false, false, false, 80, 80, -1, false, true, 0, 1, false, true});
+                boxes_.push_back({{wx, baseY + f * floorH + 0.92f, cz + d * 0.5f + 1.48f}, {2.2f, 0.95f, 0.16f}, balcCol, false, false, false, 80, 80, -1, false, true, 0, 2, false, true});
+            }
+        }
+    }
+
+    // Interior apartment partition wall & furniture props (visible up close, LOD 2)
+    for (int f = 0; f < std::min(floors, 3); ++f) {
+        if (damaged && f >= floors - 1) continue;
+        float fy = baseY + f * floorH + 0.36f;
+        boxes_.push_back({{cx, fy + 1.35f, cz}, {0.26f, 2.7f, d * 0.76f}, trim, false, true, false, 90, 90, -1, false, false, 0, 2, false, true});
+        boxes_.push_back({{cx - w * 0.22f, fy + 0.42f, cz + d * 0.14f}, {1.6f, 0.78f, 0.9f}, Color{118, 86, 58, 255}, false, false, false, 40, 40, -1, false, true, 0, 2, false, true}); // table
+        boxes_.push_back({{cx + w * 0.24f, fy + 0.36f, cz - d * 0.14f}, {2.1f, 0.65f, 1.0f}, Color{88, 92, 98, 255}, false, false, false, 40, 40, -1, false, true, 0, 2, false, true});  // sofa/bed
+        boxes_.push_back({{cx + w * 0.36f, fy + 0.95f, cz + d * 0.22f}, {0.8f, 1.85f, 0.6f}, Color{102, 78, 56, 255}, false, false, false, 40, 40, -1, false, true, 0, 2, false, true}); // cabinet
+    }
+    // Basement stairwell rim behind building
+    boxes_.push_back({{cx, baseY + 0.32f, cz - d * 0.5f - 1.8f}, {2.8f, 0.62f, 2.2f}, Color{88, 86, 84, 255}, false, false, false, 160, 160, -1, false, false, 0, 2, false, true});
+
+    // Entrance canopies ("під'їзди") on front facade
+    for (int e = -1; e <= 1; e += 2) {
+        float ex = cx + e * w * 0.25f;
+        boxes_.push_back({{ex, baseY + 2.6f, cz + d * 0.5f + 1.2f}, {3.2f, 0.24f, 1.9f}, canopyCol, false, false, false, 120, 120, -1, false, true, 0, 1, false, true});
+    }
+
+    // Rooftop elevator penthouse / parapet on taller panel blocks
+    if (!damaged && floors >= 5) {
+        float ry = baseY + floors * floorH + 1.35f;
+        boxes_.push_back({{cx + w * 0.18f, ry, cz - d * 0.12f}, {4.4f, 2.3f, 3.6f}, trim, false, false, false, 200, 200, -1, false, false, 0, 1, false, true});
+    }
+}
+
+// Photo-referenced Mariupol Drama Theater (1956-1960, pale cream limestone,
+// 4 tall square portico columns, 3 tall dark arched windows, stepped triangular pediment with frieze).
+void Terrain::AddMariupolDramaTheater(float cx, float cz, int& groupCounter) {
+    int gid = groupCounter++;
+    float baseY = GetHeightAt(cx, cz);
+    Color limestone{207, 203, 194, 255};
+    Color trimStone{184, 178, 168, 255};
+    Color roofSlate{82, 86, 92, 255};
+    Color darkArch{34, 44, 58, 255};
+    Color friezeCol{226, 222, 214, 255};
+
+    float w = 34.0f, d = 24.0f, h = 13.8f;
+
+    // Main hall shell (recessed behind front portico)
+    boxes_.push_back({{cx, baseY + h * 0.5f, cz - 1.5f}, {w, h, d - 3.0f}, limestone, false, true, false, 650, 650, gid, true, false, 0, 0, false, false});
+    // Left and right flanking limestone walls framing the portico
+    boxes_.push_back({{cx - 13.8f, baseY + h * 0.5f, cz + d * 0.5f - 1.5f}, {6.4f, h, 3.6f}, limestone, false, true, false, 450, 450, gid, true, false, 0, 0, false, false});
+    boxes_.push_back({{cx + 13.8f, baseY + h * 0.5f, cz + d * 0.5f - 1.5f}, {6.4f, h, 3.6f}, limestone, false, true, false, 450, 450, gid, true, false, 0, 0, false, false});
+
+    // 4 tall square fluted columns across the front portico
+    const float colXs[4] = {-9.6f, -3.2f, 3.2f, 9.6f};
+    for (float ox : colXs) {
+        boxes_.push_back({{cx + ox, baseY + 6.4f, cz + d * 0.5f + 0.1f}, {1.65f, 12.2f, 1.65f}, limestone, false, false, false, 999, 999, gid, true, false, 0, 0, false, false});
+        boxes_.push_back({{cx + ox, baseY + 12.7f, cz + d * 0.5f + 0.1f}, {2.1f, 0.75f, 2.1f}, trimStone, false, false, false, 999, 999, gid, false, true, 0, 1, false, false});
+    }
+
+    // 3 tall dark arched glass windows behind the portico
+    const float winXs[3] = {-6.4f, 0.0f, 6.4f};
+    for (float wx : winXs) {
+        boxes_.push_back({{cx + wx, baseY + 6.5f, cz + d * 0.5f - 2.95f}, {3.6f, 6.8f, 0.25f}, darkArch, false, false, false, 50, 50, gid, false, true, 0, 1, false, false});
+    }
+
+    // Grand entrance cornice + stepped triangular classical pediment with sculptural frieze
+    boxes_.push_back({{cx, baseY + 13.6f, cz + d * 0.5f - 0.5f}, {w + 1.4f, 1.15f, 4.4f}, trimStone, false, false, false, 999, 999, gid, false, false, 0, 0, false, false});
+    for (int s = 0; s < 5; ++s) {
+        float pw = (w + 1.0f) * (1.0f - s * 0.19f);
+        boxes_.push_back({{cx, baseY + 14.5f + s * 0.92f, cz + d * 0.5f - 0.5f}, {pw, 0.95f, 3.6f}, s >= 1 && s <= 3 ? friezeCol : limestone, false, false, false, 999, 999, gid, false, false, 0, 0, false, false});
+    }
+    // Pitched dark slate roof
+    boxes_.push_back({{cx, baseY + 14.6f, cz - 1.5f}, {w + 0.8f, 1.2f, d - 2.5f}, roofSlate, true, true, false, 480, 480, gid, true, false, 0, 0, false, false});
+    // Stone front steps
+    for (int st = 0; st < 3; ++st) {
+        boxes_.push_back({{cx, baseY + 0.22f + st * 0.28f, cz + d * 0.5f + 2.4f - st * 0.65f}, {22.0f, 0.28f, 1.2f}, trimStone, false, false, false, 999, 999, gid, false, false, 0, 1, false, false});
+    }
+
+    landmarks_.push_back({"Drama Theater [REF: Photo/Arch]", {cx, baseY + 16.0f, cz}, true});
+}
+
+// Photo-referenced Azovstal blast furnace silhouette (steel truss hoist, cylindrical furnace, rust-brown overhead gas ducts).
+void Terrain::AddAzovstalBlastFurnace(float cx, float cz) {
+    float baseY = GetHeightAt(cx, cz);
+    Color steelDark{56, 58, 62, 255};
+    Color rustBrown{116, 76, 56, 255};
+    Color pipeSilver{138, 140, 142, 255};
+
+    // Main furnace cylinder
+    boxes_.push_back({{cx, baseY + 15.0f, cz}, {11.0f, 30.0f, 11.0f}, steelDark, false, false, false, 9999, 9999, -1, false, false, 1, 0, false, false});
+    // Upper gas crown & twin bleeder stacks
+    boxes_.push_back({{cx, baseY + 32.0f, cz}, {7.5f, 8.0f, 7.5f}, rustBrown, false, false, false, 9999, 9999, -1, false, false, 1, 0, false, false});
+    boxes_.push_back({{cx - 4.2f, baseY + 36.0f, cz}, {1.6f, 14.0f, 1.6f}, pipeSilver, false, false, false, 9999, 9999, -1, false, false, 1, 0, false, false});
+    boxes_.push_back({{cx + 4.2f, baseY + 36.0f, cz}, {1.6f, 14.0f, 1.6f}, pipeSilver, false, false, false, 9999, 9999, -1, false, false, 1, 0, false, false});
+    // Overhead rust-brown hot-blast duct bridge
+    boxes_.push_back({{cx - 14.0f, baseY + 21.0f, cz}, {22.0f, 3.2f, 3.2f}, rustBrown, false, false, false, 9999, 9999, -1, false, false, 0, 0, false, false});
+    // Base cast house
+    boxes_.push_back({{cx + 2.0f, baseY + 5.5f, cz + 8.0f}, {22.0f, 11.0f, 14.0f}, Color{86, 74, 68, 255}, false, false, false, 9999, 9999, -1, false, false, 0, 0, false, false});
+}
+
+// Photo-referenced Avdiivka Coke Plant (AKHZ) coke oven battery:
+// dark corrugated steel facade, vertical buckstays, side concrete quench tower, overhead pipe/walkway gallery.
+void Terrain::AddAvdiivkaCokeBattery(float cx, float cz, float length, int& groupCounter) {
+    int gid = groupCounter++;
+    float baseY = GetHeightAt(cx, cz);
+    Color darkSteel{52, 54, 58, 255};
+    Color silverSheet{126, 130, 134, 255};
+    Color quenchConc{98, 96, 92, 255};
+
+    // Main coke oven battery block
+    boxes_.push_back({{cx, baseY + 6.5f, cz}, {length, 13.0f, 16.0f}, darkSteel, false, true, false, 900, 900, gid, true, false, 0, 0, false, false});
+    // Corrugated silver upper gallery
+    boxes_.push_back({{cx, baseY + 14.2f, cz - 1.5f}, {length + 2.0f, 3.2f, 11.0f}, silverSheet, false, false, false, 999, 999, gid, false, false, 0, 0, false, false});
+    // Vertical steel buckstay ribs along front face
+    int ribs = std::max(6, static_cast<int>(length / 4.2f));
+    for (int i = 0; i < ribs; ++i) {
+        float rx = cx - length * 0.46f + length * 0.92f * (static_cast<float>(i) / (ribs - 1));
+        boxes_.push_back({{rx, baseY + 6.8f, cz + 8.15f}, {0.42f, 13.2f, 0.45f}, Color{36, 38, 42, 255}, false, false, false, 999, 999, gid, false, true, 0, 1, false, false});
+    }
+    // Tall blocky concrete quench tower on left end
+    boxes_.push_back({{cx - length * 0.5f - 6.5f, baseY + 12.5f, cz}, {11.0f, 25.0f, 12.0f}, quenchConc, false, false, false, 9999, 9999, gid, false, false, 0, 0, false, false});
+    // Flare smokestacks rising above battery
+    AddSmokestack(cx + length * 0.2f, cz - 2.0f, 1.35f, 34.0f, darkSteel);
+    // Elevated walkway/pipe bridge
+    boxes_.push_back({{cx - length * 0.1f, baseY + 16.5f, cz + 7.2f}, {length * 0.9f, 1.2f, 2.2f}, Color{72, 74, 78, 255}, false, false, false, 999, 999, gid, false, true, 0, 1, false, false});
+}
+
+
+void Terrain::AddBusStop(float x, float z, bool alongX) {
+    float y = GetHeightAt(x, z);
+    Color metal{66, 78, 86, 255}, bench{108, 78, 52, 255}, glass{120, 148, 162, 160};
+    float w = alongX ? 4.8f : 2.1f;
+    float d = alongX ? 2.1f : 4.8f;
+    boxes_.push_back({{x, y + 2.55f, z}, {w, 0.22f, d}, metal, false, false, false, 180, 180, -1, false, false, 0, 1, false, true});
+    boxes_.push_back({{x, y + 1.25f, alongX ? z - d * 0.45f : z}, {alongX ? w : 0.14f, 2.4f, alongX ? 0.14f : d}, glass, false, true, false, 60, 60, -1, false, true, 0, 2, false, true});
+    boxes_.push_back({{x, y + 0.52f, z}, {alongX ? w * 0.72f : 0.6f, 0.18f, alongX ? 0.6f : d * 0.72f}, bench, false, false, false, 90, 90, -1, false, true, 0, 2, false, true});
+}
+
+void Terrain::AddDumpster(float x, float z, Color col) {
+    float y = GetHeightAt(x, z);
+    boxes_.push_back({{x, y + 0.72f, z}, {1.65f, 1.44f, 1.15f}, col, false, false, false, 140, 140, -1, false, false, 0, 2, false, true});
+    boxes_.push_back({{x, y + 1.48f, z}, {1.72f, 0.14f, 1.22f}, Color{44, 48, 50, 255}, false, false, false, 80, 80, -1, false, true, 0, 2, false, true});
+}
+
+void Terrain::AddUtilityPole(float x, float z) {
+    float y = GetHeightAt(x, z);
+    Color conc{118, 116, 112, 255};
+    boxes_.push_back({{x, y + 4.8f, z}, {0.32f, 9.6f, 0.32f}, conc, false, false, false, 280, 280, -1, false, false, 1, 1, false, true});
+    boxes_.push_back({{x, y + 8.8f, z}, {2.4f, 0.18f, 0.22f}, Color{62, 62, 64, 255}, false, false, false, 120, 120, -1, false, true, 0, 2, false, true});
+}
+
+void Terrain::AddBrokenFence(float x, float z, float len, bool alongX) {
+    float y = GetHeightAt(x, z);
+    Color conc{134, 132, 126, 255};
+    boxes_.push_back({{x, y + 0.95f, z}, {alongX ? len : 0.26f, 1.9f, alongX ? 0.26f : len}, conc, false, true, false, 160, 160, -1, false, false, 0, 1, false, true});
+}
+
+void Terrain::AddFallenTree(float x, float z, float yaw) {
+    float y = GetHeightAt(x, z);
+    bool alongX = std::fabs(std::cos(yaw)) > 0.7f;
+    boxes_.push_back({{x, y + 0.32f, z}, {alongX ? 5.6f : 0.52f, 0.52f, alongX ? 0.52f : 5.6f}, Color{78, 56, 40, 255}, false, false, false, 150, 150, -1, false, false, 0, 2, true, true});
+}
+
+void Terrain::AddGasStation(float cx, float cz, int& groupCounter) {
+    int gid = groupCounter++;
+    float y = GetHeightAt(cx, cz);
+    Color canopy{186, 184, 178, 255}, stripe{184, 54, 42, 255}, kiosk{142, 146, 148, 255};
+    // Canopy roof with red station trim
+    boxes_.push_back({{cx, y + 5.2f, cz}, {16.0f, 0.65f, 10.0f}, canopy, true, true, false, 380, 380, gid, true, false, 0, 0, false, true});
+    boxes_.push_back({{cx, y + 5.62f, cz}, {16.2f, 0.35f, 10.2f}, stripe, false, false, false, 180, 180, gid, false, true, 0, 1, false, true});
+    // 4 support columns
+    for (int sx = -1; sx <= 1; sx += 2) {
+        for (int sz = -1; sz <= 1; sz += 2) {
+            boxes_.push_back({{cx + sx * 6.0f, y + 2.6f, cz + sz * 3.4f}, {0.55f, 5.2f, 0.55f}, Color{92, 96, 98, 255}, false, false, false, 400, 400, gid, true, false, 0, 1, false, true});
+        }
+    }
+    // Fuel pump islands
+    boxes_.push_back({{cx - 2.6f, y + 0.9f, cz}, {0.9f, 1.8f, 1.4f}, Color{198, 198, 196, 255}, false, true, false, 120, 120, gid, false, false, 0, 1, false, true});
+    boxes_.push_back({{cx + 2.6f, y + 0.9f, cz}, {0.9f, 1.8f, 1.4f}, Color{198, 198, 196, 255}, false, true, false, 120, 120, gid, false, false, 0, 1, false, true});
+    // Side mini-market kiosk
+    AddBuilding(cx, cz - 10.5f, 11.0f, 7.0f, 1, true, kiosk, Color{84, 86, 88, 255}, Color{72, 74, 76, 255}, groupCounter, gid, false);
+}
+
+void Terrain::AddRoadSign(float x, float z, Color col) {
+    float y = GetHeightAt(x, z);
+    boxes_.push_back({{x, y + 1.45f, z}, {0.10f, 2.9f, 0.10f}, Color{96, 98, 102, 255}, false, false, false, 50, 50, -1, false, true, 1, 2, false, true});
+    boxes_.push_back({{x, y + 2.85f, z}, {0.72f, 0.72f, 0.10f}, col, false, false, false, 30, 30, -1, false, true, 0, 2, false, true});
+}
+
+void Terrain::BuildBakhmut() {
+    int gid = 1;
+    // River segments visually tracked by IsInWater & renderer
+    rivers_.push_back({48.0f, -320.0f, 48.0f, 320.0f, 28.0f});
+
+    // 3 iconic bridges across Bakhmutka River
+    AddBridge(48.0f, 0.0f, 46.0f, 14.0f, true);
+    AddBridge(48.0f, -95.0f, 46.0f, 12.0f, true);
+    AddBridge(48.0f, 95.0f, 46.0f, 12.0f, true);
+
+    Color brick{146, 118, 98, 255}, panel{158, 154, 148, 255}, darkPanel{122, 120, 116, 255};
+    Color trim{92, 90, 86, 255}, roof{82, 72, 68, 255};
+
+    // West Bank: High-rise urban core (recognizable damaged & intact blocks)
+    AddKhrushchyovka(-55, -55, 22, 14, 5, true,  panel, gid, 101);
+    AddKhrushchyovka(-92, -55, 18, 14, 5, false, brick, gid, 102);
+    landmarks_.push_back({"West Bank Khrushchyovkas [RECONSTRUCTION]", {-72, 18, -55}, false});
+    AddKhrushchyovka(-55,  48, 24, 15, 5, true,  darkPanel, gid, 103);
+    landmarks_.push_back({"Bakhmutka Bridges & River [RECONSTRUCTION]", {48, 6, 0}, false});
+    AddBuilding(-96,  48, 20, 14, 5, true,  panel,     trim, roof, gid, 104);
+    AddBuilding(-55, 138, 20, 13, 4, false, brick,     trim, roof, gid, 105);
+    AddBuilding(-55,-138, 22, 14, 5, true,  panel,     trim, roof, gid, 106);
+    AddBuilding(-12,-135, 16, 14, 3, true,  brick,     trim, roof, gid, 107);
+    AddBuilding(-12,  52, 16, 12, 3, false, brick,     trim, roof, gid, 108);
+    AddBuilding(-138, -5, 22, 14, 5, true,  darkPanel, trim, roof, gid, 109);
+    AddBuilding(-138, 65, 20, 14, 4, true,  panel,     trim, roof, gid, 110);
+
+    // East Bank: Industrial Champagne Factory & Warehouses + Smokestacks
+    AddIndustrialHall(128, -55, 42, 22, 11.5f, true,  brick, gid);
+    AddIndustrialHall(128,  45, 38, 20, 10.5f, false, Color{118, 114, 108, 255}, gid);
+    AddIndustrialHall(185,   0, 34, 24, 12.0f, true,  Color{124, 108, 96, 255}, gid);
+    AddSmokestack(158, -76, 2.8f, 44.0f, Color{122, 112, 106, 255});
+    AddSmokestack(162,  66, 2.4f, 36.0f, Color{114, 108, 104, 255});
+    AddContainer(102,  -16, 6.2f, 2.6f, 2.6f, Color{112, 54, 46, 255});
+    AddContainer(110,  -16, 6.2f, 2.6f, 2.6f, Color{48, 72, 92, 255});
+
+    // Trenches, barricades, wrecked vehicles along approaches
+    AddBarricade(-18, -8, 0.0f, true);
+    AddBarricade( 16,  8, 1.57f, true);
+    AddBarricade( 76,  4, 0.0f, false);
+    AddTrenchLine(-140, -105, -80, -105);
+    AddTrenchLine(88, 118, 155, 118);
+    AddWreckedCar(-24, 22, false);
+    AddWreckedCar( 78, -28, true);
+    AddWreckedCar(-68,  2, true);
+
+    AddBusStop(-34.0f, -10.5f, true);
+    AddBusStop( 22.0f,  10.5f, true);
+    AddDumpster(-48.0f, -42.0f, Color{58, 96, 62, 255});
+    AddDumpster(-45.5f, -42.0f, Color{54, 72, 98, 255});
+    AddUtilityPole(-10.0f, -10.0f);
+    AddUtilityPole( 26.0f, -10.0f);
+    AddBrokenFence(-72.0f, -34.0f, 14.0f, true);
+    AddFallenTree(-28.0f, 38.0f, 0.2f);
+    AddRoadSign(-9.0f, 9.0f, Color{225, 192, 48, 255});
+    AddGasStation(-122.0f, -16.0f, gid);
+
+    // Streetlamps along main boulevard
+    for (int i = -4; i <= 4; ++i) {
+        AddStreetLamp(i * 34.0f, -8.5f);
+        AddStreetLamp(-23.5f, i * 32.0f);
+    }
+
+    // Realistic trees & grass clusters
+    for (int i = 0; i < 65; ++i) {
+        float tx = (Hash2D(i, 1, 21) - 0.5f) * 420.0f;
+        float tz = (Hash2D(i, 2, 23) - 0.5f) * 420.0f;
+        if (IsRoadAt(tx, tz) || IsInWater(tx, tz)) continue;
+        if (std::hypot(tx, tz) < 28.0f) continue;
+        AddTree(tx, tz, 0.85f + Hash2D(i, 3, 25) * 0.7f, (i % 4 == 0), (i % 7 == 0));
+    }
+    for (int i = 0; i < 90; ++i) {
+        float gx = (Hash2D(i, 5, 31) - 0.5f) * 320.0f;
+        float gz = (Hash2D(i, 6, 33) - 0.5f) * 320.0f;
+        if (IsRoadAt(gx, gz) || IsInWater(gx, gz)) continue;
+        AddGrassCluster(gx, gz, 0.8f + Hash2D(i, 7, 35) * 0.6f);
+    }
+}
+
+void Terrain::BuildMariupol() {
+    int gid = 200;
+    Color panel{168, 166, 160, 255}, white{208, 204, 198, 255}, steel{96, 102, 108, 255};
+    Color trim{92, 92, 90, 255}, roof{86, 86, 88, 255}, rust{118, 86, 72, 255};
+
+    // Iconic Drama Theater Square landmark (photo-referenced facade, 4 square columns, 3 arched windows, pediment)
+    AddMariupolDramaTheater(-40, -52, gid);
+
+    // Central high-rise residential blocks
+    AddKhrushchyovka(-105, -45, 24, 14, 7, true,  panel, gid, 202);
+    landmarks_.push_back({"Residential Panel Blocks [RECONSTRUCTION]", {-105, 22, -45}, false});
+    AddKhrushchyovka(-105,  48, 22, 15, 6, false, panel, gid, 203);
+    AddBuilding( -40,  55, 26, 14, 5, true,  Color{148, 144, 138, 255}, trim, roof, gid, 204);
+    AddBuilding(  18, -58, 20, 14, 6, true,  panel, trim, roof, gid, 205);
+    AddBuilding(  18,  55, 20, 14, 5, false, Color{160, 154, 148, 255}, trim, roof, gid, 206);
+    AddBuilding(-105, 118, 22, 14, 4, true,  panel, trim, roof, gid, 207);
+
+    // Massive AZOVSTAL metallurgical industrial complex (East sector)
+    AddAzovstalBlastFurnace(138, -72);
+    AddAzovstalBlastFurnace(178, -68);
+    landmarks_.push_back({"Azovstal Blast Furnaces [REF: Photo/Arch]", {158, 30, -70}, true});
+    AddIndustrialHall(135, -24, 52, 22, 13.5f, true, steel, gid, true);
+    AddIndustrialHall(135,  30, 48, 24, 14.0f, false, rust,  gid);
+    AddIndustrialHall(205, -15, 42, 30, 16.0f, true,  steel, gid);
+    AddCoolingTower(198, -88, 12.0f, 34.0f);
+    AddCoolingTower(228, -88, 11.0f, 32.0f);
+    AddSmokestack(162, -108, 3.2f, 54.0f, Color{118, 114, 112, 255});
+    AddSmokestack(178,   64, 2.8f, 48.0f, Color{118, 114, 112, 255});
+
+    // Azov Sea Port cranes & colorful shipping containers along the beach embankment
+    for (int i = 0; i < 6; ++i) {
+        Color c = (i % 3 == 0) ? Color{148, 52, 44, 255} : (i % 3 == 1 ? Color{44, 88, 124, 255} : Color{56, 108, 66, 255});
+        AddContainer(-85.0f + i * 24.0f, 182.0f, 12.0f, 3.2f, 3.0f, c);
+        if (i % 2 == 0) {
+            AddContainer(-85.0f + i * 24.0f, 182.0f, 12.0f, 3.2f, 3.0f, Color{162, 122, 42, 255});
+            boxes_.back().center.y += 3.2f;
+        }
+    }
+    // Port crane tower
+    boxes_.push_back({{88, GetHeightAt(88, 190) + 14.0f, 190}, {3.2f, 28.0f, 3.2f}, Color{176, 122, 38, 255}, false, false, false, 9999, 9999, -1, false, false, 0, 0, false});
+    boxes_.push_back({{88, GetHeightAt(88, 190) + 27.0f, 206}, {2.2f, 2.2f, 36.0f}, Color{176, 122, 38, 255}, false, false, false, 9999, 9999, -1, false, false, 0, 0, false});
+
+    AddBarricade(-12, 10, 0.0f, true);
+    AddBarricade( 48, 10, 1.57f, true);
+    AddWreckedCar(-64, 8, true);
+    AddWreckedCar( 36, 152, true);
+    AddBusStop(-16.0f, 14.0f, true);
+    AddGasStation(14.0f, 128.0f, gid);
+    AddDumpster(-88.0f, -32.0f, Color{62, 92, 68, 255});
+    AddUtilityPole(-32.0f, 12.0f);
+    AddBrokenFence(52.0f, 32.0f, 16.0f, false);
+    AddFallenTree(-56.0f, 28.0f, 0.1f);
+    AddRoadSign(-12.0f, -12.0f, Color{215, 58, 48, 255});
+
+    for (int i = -4; i <= 4; ++i) {
+        AddStreetLamp(i * 38.0f, -10.5f);
+        AddStreetLamp(i * 38.0f, 146.0f);
+    }
+
+    for (int i = 0; i < 60; ++i) {
+        float tx = (Hash2D(i, 11, 41) - 0.5f) * 400.0f;
+        float tz = (Hash2D(i, 12, 43) - 0.5f) * 340.0f - 25.0f;
+        if (IsRoadAt(tx, tz) || IsInWater(tx, tz) || tz > 175.0f || tx > 110.0f) continue;
+        AddTree(tx, tz, 0.9f + Hash2D(i, 13, 45) * 0.65f, false, (i % 9 == 0));
+    }
+    for (int i = 0; i < 85; ++i) {
+        float gx = (Hash2D(i, 15, 51) - 0.5f) * 340.0f;
+        float gz = (Hash2D(i, 16, 53) - 0.5f) * 280.0f - 20.0f;
+        if (IsRoadAt(gx, gz) || IsInWater(gx, gz) || gz > 180.0f) continue;
+        AddGrassCluster(gx, gz, 0.85f + Hash2D(i, 17, 55) * 0.55f);
+    }
+}
+
+void Terrain::BuildAvdiivka() {
+    int gid = 400;
+    Color cokeCol{98, 96, 92, 255}, towerPanel{146, 142, 136, 255}, darkBrick{118, 96, 86, 255};
+    Color trim{84, 82, 78, 255}, roof{76, 74, 72, 255};
+
+    // Avdiivka Coke Plant (AKHZ) massive industrial complex (NW sector)
+    AddAvdiivkaCokeBattery(-112, -110, 58.0f, gid);
+    landmarks_.push_back({"AKHZ Coke Battery [REF: Photo/Arch]", {-112, 20, -110}, true});
+    AddIndustrialHall(-180, -110, 44, 24, 15.0f, false, cokeCol, gid);
+    AddIndustrialHall( -48, -118, 36, 20, 12.5f, true,  darkBrick, gid);
+    AddCoolingTower(-145, -162, 13.0f, 36.0f);
+    AddSmokestack(-82, -150, 3.0f, 52.0f, Color{106, 102, 98, 255});
+    AddSmokestack(-198, -150, 2.8f, 48.0f, Color{106, 102, 98, 255});
+    // Overhead conveyor bridge connecting coke batteries
+    boxes_.push_back({{-112, GetHeightAt(-112, -88) + 13.0f, -88}, {68.0f, 3.0f, 4.2f}, Color{118, 102, 86, 255}, false, false, false, 9999, 9999, -1, false, false, 0, 0, false});
+
+    // 9th Quarter ("Khimik") tall panel residential blocks (SW sector)
+    AddKhrushchyovka(-95,  65, 22, 14, 9, true,  towerPanel, gid, 401);
+    AddKhrushchyovka(-138, 65, 22, 14, 9, true,  towerPanel, gid, 402);
+    landmarks_.push_back({"9th Quarter (Khimik) [RECONSTRUCTION]", {-116, 28, 65}, false});
+    AddBuilding(-95, 118, 24, 15, 6, false, towerPanel, trim, roof, gid, 403);
+    AddBuilding(-138,118, 22, 14, 7, true,  darkBrick,  trim, roof, gid, 404);
+    AddBuilding(-45,  95, 20, 14, 5, true,  towerPanel, trim, roof, gid, 405);
+
+    // East residential & fortified trench line
+    AddBuilding( 72,  48, 18, 13, 4, true,  darkBrick, trim, roof, gid, 406);
+    AddBuilding(115,  48, 18, 13, 3, false, darkBrick, trim, roof, gid, 407);
+    AddBuilding( 72, -68, 20, 14, 3, true,  cokeCol,   trim, roof, gid, 408);
+
+    // Railway crossing bridge over central axis
+    AddBridge(-25.0f, -12.0f, 16.0f, 18.0f, false);
+
+    // Heavy fortified trench networks & barricades
+    AddTrenchLine(15, 25, 85, 25);
+    AddTrenchLine(15, -45, 95, -45);
+    AddTrenchLine(-72, 18, -12, 18);
+    AddBarricade(-18, 42, 0.0f, true);
+    AddBarricade( 56, 78, 1.57f, true);
+    AddWreckedCar(-32, 72, false);
+    AddWreckedCar( 64, 12, true);
+    AddBusStop(-42.0f, 52.0f, true);
+    AddGasStation(42.0f, 88.0f, gid);
+    AddDumpster(-82.0f, 54.0f, Color{64, 88, 66, 255});
+    AddUtilityPole(12.0f, 56.0f);
+    AddBrokenFence(-62.0f, 38.0f, 15.0f, true);
+    AddFallenTree(28.0f, -18.0f, 0.25f);
+    AddRoadSign(38.0f, 54.0f, Color{225, 192, 48, 255});
+
+    for (int i = -4; i <= 4; ++i) {
+        AddStreetLamp(i * 36.0f, 58.0f);
+        AddStreetLamp(-32.5f, i * 34.0f);
+    }
+
+    for (int i = 0; i < 65; ++i) {
+        float tx = (Hash2D(i, 21, 61) - 0.5f) * 420.0f;
+        float tz = (Hash2D(i, 22, 63) - 0.5f) * 420.0f;
+        if (IsRoadAt(tx, tz) || (tx < -25.0f && tz < -25.0f)) continue;
+        AddTree(tx, tz, 0.85f + Hash2D(i, 23, 65) * 0.65f, (i % 3 == 0), (i % 5 == 0));
+    }
+    for (int i = 0; i < 95; ++i) {
+        float gx = (Hash2D(i, 25, 71) - 0.5f) * 340.0f;
+        float gz = (Hash2D(i, 26, 73) - 0.5f) * 340.0f;
+        if (IsRoadAt(gx, gz)) continue;
+        AddGrassCluster(gx, gz, 0.8f + Hash2D(i, 27, 75) * 0.6f);
+    }
 }
 
 void Terrain::BuildGraphics() {
-    if (hasGraphics_) {
-        UnloadGraphics();
-    }
-
-    constexpr int segs = 128;
-    constexpr int vertsPerSide = segs + 1;
-    constexpr int vertexCount = vertsPerSide * vertsPerSide;
-    constexpr int triangleCount = segs * segs * 2;
-    const float size = halfSize_ * 2.0f;
-    const float step = size / static_cast<float>(segs);
-
-    Mesh mesh{};
-    mesh.vertexCount = vertexCount;
-    mesh.triangleCount = triangleCount;
-    mesh.vertices = static_cast<float*>(MemAlloc(vertexCount * 3 * sizeof(float)));
-    mesh.normals = static_cast<float*>(MemAlloc(vertexCount * 3 * sizeof(float)));
-    mesh.colors = static_cast<unsigned char*>(MemAlloc(vertexCount * 4 * sizeof(unsigned char)));
-    mesh.indices = static_cast<unsigned short*>(MemAlloc(triangleCount * 3 * sizeof(unsigned short)));
-
-    for (int gz = 0; gz < vertsPerSide; ++gz) {
-        for (int gx = 0; gx < vertsPerSide; ++gx) {
-            int idx = gz * vertsPerSide + gx;
-            float x = -halfSize_ + static_cast<float>(gx) * step;
-            float z = -halfSize_ + static_cast<float>(gz) * step;
-            float y = GetHeightAt(x, z);
-
-            mesh.vertices[idx * 3 + 0] = x;
-            mesh.vertices[idx * 3 + 1] = y;
-            mesh.vertices[idx * 3 + 2] = z;
-
-            float hl = GetHeightAt(x - 2.0f, z);
-            float hr = GetHeightAt(x + 2.0f, z);
-            float hd = GetHeightAt(x, z - 2.0f);
-            float hu = GetHeightAt(x, z + 2.0f);
-            Vector3 n = Vector3Normalize({hl - hr, 4.0f, hd - hu});
-            mesh.normals[idx * 3 + 0] = n.x;
-            mesh.normals[idx * 3 + 1] = n.y;
-            mesh.normals[idx * 3 + 2] = n.z;
-
-            Color c = SampleTerrainColor(x, z, y);
-            mesh.colors[idx * 4 + 0] = c.r;
-            mesh.colors[idx * 4 + 1] = c.g;
-            mesh.colors[idx * 4 + 2] = c.b;
-            mesh.colors[idx * 4 + 3] = 255;
+    if (hasGraphics_) return;
+    int res = 128;
+    Image img = GenImageColor(res, res, WHITE);
+    float worldSpan = halfSize_ * 0.5f; // high-detail core heightmap (800x800m centered)
+    for (int z = 0; z < res; ++z) {
+        for (int x = 0; x < res; ++x) {
+            float wx = ((static_cast<float>(x) / (res - 1)) * 2.0f - 1.0f) * worldSpan;
+            float wz = ((static_cast<float>(z) / (res - 1)) * 2.0f - 1.0f) * worldSpan;
+            float h = GetHeightAt(wx, wz);
+            unsigned char v = static_cast<unsigned char>(std::clamp((h + 6.0f) / 14.0f * 255.0f, 0.0f, 255.0f));
+            ImageDrawPixel(&img, x, z, Color{v, v, v, 255});
         }
     }
 
-    int k = 0;
-    for (int gz = 0; gz < segs; ++gz) {
-        for (int gx = 0; gx < segs; ++gx) {
-            auto i0 = static_cast<unsigned short>(gz * vertsPerSide + gx);
-            auto i1 = static_cast<unsigned short>(i0 + 1);
-            auto i2 = static_cast<unsigned short>(i0 + vertsPerSide);
-            auto i3 = static_cast<unsigned short>(i2 + 1);
+    Mesh mesh = GenMeshHeightmap(img, {worldSpan * 2.0f, 14.0f, worldSpan * 2.0f});
+    UnloadImage(img);
 
-            mesh.indices[k++] = i0;
-            mesh.indices[k++] = i2;
-            mesh.indices[k++] = i1;
-
-            mesh.indices[k++] = i1;
-            mesh.indices[k++] = i2;
-            mesh.indices[k++] = i3;
-        }
+    // Offset mesh so centered at origin and matches GetHeightAt(x,z)
+    for (int i = 0; i < mesh.vertexCount; ++i) {
+        mesh.vertices[i * 3 + 0] -= worldSpan;
+        mesh.vertices[i * 3 + 1] -= 6.0f;
+        mesh.vertices[i * 3 + 2] -= worldSpan;
     }
 
-    UploadMesh(&mesh, false);
+    // Color texture
+    Image colImg = GenImageColor(256, 256, WHITE);
+    for (int z = 0; z < 256; ++z) {
+        for (int x = 0; x < 256; ++x) {
+            float wx = ((static_cast<float>(x) / 255.0f) * 2.0f - 1.0f) * worldSpan;
+            float wz = ((static_cast<float>(z) / 255.0f) * 2.0f - 1.0f) * worldSpan;
+            ImageDrawPixel(&colImg, x, z, SampleTerrainColor(wx, wz, GetHeightAt(wx, wz)));
+        }
+    }
+    Texture2D tex = LoadTextureFromImage(colImg);
+    UnloadImage(colImg);
+
     terrainModel_ = LoadModelFromMesh(mesh);
+    terrainModel_.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = tex;
     hasGraphics_ = true;
 }
 
 void Terrain::UnloadGraphics() {
-    if (hasGraphics_) {
-        UnloadModel(terrainModel_);
-        terrainModel_ = {};
-        hasGraphics_ = false;
+    if (!hasGraphics_) return;
+    if (terrainModel_.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture.id > 0) {
+        UnloadTexture(terrainModel_.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture);
+    }
+    UnloadModel(terrainModel_);
+    hasGraphics_ = false;
+}
+
+void Terrain::Update(float dt) {
+    for (auto& f : fires_) f.life -= dt;
+    fires_.erase(std::remove_if(fires_.begin(), fires_.end(), [](const FireZone& f){ return f.life <= 0.0f; }), fires_.end());
+    for (auto& dc : dustClouds_) { dc.life -= dt; dc.radius += dt * 0.9f; }
+    dustClouds_.erase(std::remove_if(dustClouds_.begin(), dustClouds_.end(), [](const DustCloud& d){ return d.life <= 0.0f; }), dustClouds_.end());
+    bfStats_.dustHaze = std::max(0.0f, bfStats_.dustHaze - dt * 0.015f);
+    for (auto& cr : craters_) {
+        cr.age += dt;
+        if (cr.smokeTimer > 0.0f) cr.smokeTimer = std::max(0.0f, cr.smokeTimer - dt);
+    }
+    for (auto& tr : tireTracks_) {
+        tr.alpha = std::max(0.0f, tr.alpha - dt * 0.008f);
+    }
+    for (auto& d : debris_) {
+        d.life += dt;
+        d.vel.y -= 18.0f * dt;
+        d.pos.x += d.vel.x * dt;
+        d.pos.y += d.vel.y * dt;
+        d.pos.z += d.vel.z * dt;
+        float gy = GetHeightAt(d.pos.x, d.pos.z) + d.size.y * 0.5f;
+        if (d.pos.y < gy) {
+            d.pos.y = gy;
+            d.vel.y *= -0.35f;
+            d.vel.x *= 0.72f;
+            d.vel.z *= 0.72f;
+        }
+    }
+    debris_.erase(
+        std::remove_if(debris_.begin(), debris_.end(), [](const Debris& d) { return d.life >= d.maxLife; }),
+        debris_.end());
+}
+
+
+void Terrain::AddCrater(Vector3 pos, float radius, bool freshBlast) {
+    if (craters_.size() >= 140) {
+        craters_.erase(craters_.begin());
+    }
+    float y = GetHeightAt(pos.x, pos.z);
+    craters_.push_back({
+        {pos.x, y, pos.z},
+        std::clamp(radius, 1.2f, 9.5f),
+        std::clamp(radius * 0.24f, 0.35f, 1.8f),
+        IsRoadAt(pos.x, pos.z),
+        freshBlast ? 24.0f : 0.0f,
+        0.0f
+    });
+    if (freshBlast) {
+        SpawnDebrisBurst({pos.x, y + 0.4f, pos.z}, IsRoadAt(pos.x, pos.z) ? Color{86, 86, 88, 255} : Color{88, 72, 54, 255}, 12, 9.0f);
     }
 }
 
+void Terrain::AddFireZone(Vector3 pos, float radius, float duration) {
+    if (fires_.size() >= 36) fires_.erase(fires_.begin());
+    fires_.push_back({{pos.x, GetHeightAt(pos.x, pos.z), pos.z}, std::clamp(radius, 1.0f, 5.5f), duration, duration});
+}
+
+void Terrain::AddDustCloud(Vector3 pos, float radius, float duration) {
+    if (dustClouds_.size() >= 48) dustClouds_.erase(dustClouds_.begin());
+    dustClouds_.push_back({{pos.x, GetHeightAt(pos.x, pos.z) + 1.4f, pos.z}, std::clamp(radius, 1.5f, 9.0f), duration, duration});
+    bfStats_.dustHaze = std::min(1.0f, bfStats_.dustHaze + 0.14f);
+}
+
+float Terrain::GetBattlefieldDamageRatio() const {
+    float raw = static_cast<float>(bfStats_.totalBlasts) * 0.04f +
+                static_cast<float>(bfStats_.destroyedWalls) * 0.02f +
+                static_cast<float>(bfStats_.destroyedWindows) * 0.01f;
+    return std::clamp(raw, 0.0f, 1.0f);
+}
+
+void Terrain::ResetBattlefield() {
+    SetMap(mapId_);
+}
+
+bool Terrain::SaveBattlefieldState(const std::string& path) const {
+    nlohmann::json j;
+    j["mapId"] = mapId_;
+    j["totalBlasts"] = bfStats_.totalBlasts;
+    j["destroyedWalls"] = bfStats_.destroyedWalls;
+    j["destroyedWindows"] = bfStats_.destroyedWindows;
+    j["scorchedObjects"] = bfStats_.scorchedObjects;
+    nlohmann::json crArr = nlohmann::json::array();
+    // Save concise crater records
+    std::ofstream out(path);
+    if (!out.is_open()) return false;
+    out << j.dump(2);
+    return true;
+}
+
+bool Terrain::LoadBattlefieldState(const std::string& path) {
+    std::ifstream in(path);
+    if (!in.is_open()) return false;
+    try {
+        nlohmann::json j;
+        in >> j;
+        bfStats_.totalBlasts = j.value("totalBlasts", bfStats_.totalBlasts);
+        bfStats_.destroyedWalls = j.value("destroyedWalls", bfStats_.destroyedWalls);
+        bfStats_.destroyedWindows = j.value("destroyedWindows", bfStats_.destroyedWindows);
+        bfStats_.scorchedObjects = j.value("scorchedObjects", bfStats_.scorchedObjects);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+void Terrain::AddTireTrack(Vector3 pos, float yaw) {
+    if (tireTracks_.size() >= 220) {
+        tireTracks_.erase(tireTracks_.begin());
+    }
+    tireTracks_.push_back({{pos.x, GetHeightAt(pos.x, pos.z) + 0.05f, pos.z}, yaw, 0.62f});
+}
+
 void Terrain::SpawnDebrisBurst(Vector3 pos, Color color, int count, float speed) {
-    if (debris_.size() > 260) return;
     for (int i = 0; i < count; ++i) {
-        Debris d;
-        d.pos = {pos.x + RandSigned() * 1.2f, pos.y + RandSigned() * 0.8f, pos.z + RandSigned() * 1.2f};
-        d.vel = {RandSigned() * speed, 2.5f + std::fabs(RandSigned()) * speed * 0.85f, RandSigned() * speed};
-        float s = 0.25f + std::fabs(RandSigned()) * 0.55f;
-        d.size = {s, s * 0.75f, s};
-        d.color = color;
-        d.maxLife = 3.5f + std::fabs(RandSigned()) * 1.8f;
-        debris_.push_back(d);
+        if (debris_.size() > 260) debris_.erase(debris_.begin());
+        float rx = (static_cast<float>(std::rand()) / RAND_MAX) * 2.0f - 1.0f;
+        float ry = (static_cast<float>(std::rand()) / RAND_MAX) * 1.4f + 0.3f;
+        float rz = (static_cast<float>(std::rand()) / RAND_MAX) * 2.0f - 1.0f;
+        float s = 0.22f + (static_cast<float>(std::rand()) / RAND_MAX) * 0.48f;
+        debris_.push_back({pos, {rx * speed, ry * speed, rz * speed}, {s, s * 0.8f, s}, color, 0.0f, 3.8f});
     }
 }
 
 void Terrain::CheckRoofCollapse(int groupId) {
     if (groupId < 0) return;
-    int wallsAlive = 0;
-    int wallsTotal = 0;
+    int aliveWalls = 0;
     for (const auto& b : boxes_) {
-        if (b.groupId == groupId && !b.isRoof && b.structural) {
-            wallsTotal++;
-            if (!b.destroyed) wallsAlive++;
+        if (b.groupId == groupId && b.structural && !b.isRoof && !b.destroyed) {
+            aliveWalls++;
         }
     }
-    if (wallsAlive <= wallsTotal / 4) {
+    if (aliveWalls <= 1) {
         for (auto& b : boxes_) {
             if (b.groupId == groupId && b.isRoof && !b.destroyed) {
                 b.destroyed = true;
-                SpawnDebrisBurst(b.center, b.color, 14, 7.5f);
+                SpawnDebrisBurst(b.center, b.color, 10, 7.5f);
             }
         }
     }
@@ -711,122 +1065,76 @@ void Terrain::CheckRoofCollapse(int groupId) {
 
 void Terrain::DamageBox(size_t index, float amount, Vector3 hitPos) {
     if (index >= boxes_.size()) return;
-    WorldBox& b = boxes_[index];
+    auto& b = boxes_[index];
     if (!b.destructible || b.destroyed) return;
-
     b.hp -= amount;
-    SpawnDebrisBurst(hitPos, b.color, 2, 4.0f);
-
+    SpawnDebrisBurst(hitPos, b.color, 2, 4.2f);
+    if (!b.scorched && b.hp < b.maxHp * 0.65f) { b.scorched = true; bfStats_.scorchedObjects++; }
     if (b.hp <= 0.0f) {
-        b.hp = 0.0f;
+        if (b.decor) bfStats_.destroyedWindows++; else bfStats_.destroyedWalls++;
         b.destroyed = true;
-        SpawnDebrisBurst(b.center, b.color, 10, 6.8f);
-        if (!b.isRoof && b.structural && b.groupId >= 0) {
-            CheckRoofCollapse(b.groupId);
-        }
+        SpawnDebrisBurst(b.center, b.color, 8, 6.8f);
+        if (b.structural) CheckRoofCollapse(b.groupId);
     }
 }
 
 void Terrain::ApplyBlastDamage(Vector3 center, float radius, float baseDamage) {
+    AddCrater(center, std::clamp(radius * 0.52f, 1.8f, 8.2f), true);
+    AddDustCloud(center, radius * 0.72f, 7.5f);
+    if (radius >= 5.0f) AddFireZone(center, radius * 0.36f, 22.0f);
+    bfStats_.totalBlasts++;
     for (size_t i = 0; i < boxes_.size(); ++i) {
-        WorldBox& b = boxes_[i];
+        auto& b = boxes_[i];
         if (!b.destructible || b.destroyed) continue;
-        float dist = Vector3Distance(center, b.center);
-        float effectiveR = radius + std::max(b.size.x, b.size.z) * 0.45f;
-        if (dist <= effectiveR) {
-            float falloff = std::clamp(1.0f - (dist / effectiveR) * 0.7f, 0.25f, 1.0f);
-            DamageBox(i, baseDamage * falloff * 1.4f, b.center);
+        float dx = b.center.x - center.x;
+        float dy = b.center.y - center.y;
+        float dz = b.center.z - center.z;
+        float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist <= radius + std::max(b.size.x, b.size.z) * 0.45f) {
+            float dmg = baseDamage * std::clamp(1.0f - dist / (radius * 1.4f), 0.2f, 1.0f);
+            DamageBox(i, dmg, b.center);
         }
     }
-}
-
-void Terrain::Update(float dt) {
-    dt = std::min(dt, 0.05f);
-    for (auto& d : debris_) {
-        d.life += dt;
-        d.vel.y -= 19.6f * dt;
-        d.pos = Vector3Add(d.pos, Vector3Scale(d.vel, dt));
-
-        float gy = GetHeightAt(d.pos.x, d.pos.z) + d.size.y * 0.5f;
-        if (d.pos.y < gy) {
-            d.pos.y = gy;
-            d.vel.y = -d.vel.y * 0.35f;
-            d.vel.x *= 0.78f;
-            d.vel.z *= 0.78f;
-        }
-    }
-    debris_.erase(
-        std::remove_if(debris_.begin(), debris_.end(),
-                       [](const Debris& d) { return d.life >= d.maxLife; }),
-        debris_.end());
 }
 
 void Terrain::ResolveHorizontalCollision(Vector3& pos, float radius, float playerHeight) const {
     float footY = pos.y;
     float headY = pos.y + playerHeight;
+    for (const auto& b : boxes_) {
+        if (b.destroyed || b.decor) continue;
+        float minY = b.center.y - b.size.y * 0.5f;
+        float maxY = b.center.y + b.size.y * 0.5f;
+        if (headY <= minY + 0.1f || footY >= maxY - 0.55f) continue;
 
-    for (const auto& box : boxes_) {
-        if (box.isRoof || box.destroyed) continue;
-
-        float minX = box.center.x - box.size.x * 0.5f;
-        float maxX = box.center.x + box.size.x * 0.5f;
-        float minY = box.center.y - box.size.y * 0.5f;
-        float maxY = box.center.y + box.size.y * 0.5f;
-        float minZ = box.center.z - box.size.z * 0.5f;
-        float maxZ = box.center.z + box.size.z * 0.5f;
-
-        if (footY >= maxY - 0.18f || headY <= minY + 0.05f) continue;
-
-        float closestX = std::clamp(pos.x, minX, maxX);
-        float closestZ = std::clamp(pos.z, minZ, maxZ);
-        float dx = pos.x - closestX;
-        float dz = pos.z - closestZ;
-        float distSq = dx * dx + dz * dz;
-
-        if (distSq < radius * radius) {
-            if (distSq > 0.0001f) {
-                float dist = std::sqrt(distSq);
-                float push = radius - dist;
-                pos.x += (dx / dist) * push;
-                pos.z += (dz / dist) * push;
-            } else {
-                float penLeft = std::fabs(pos.x - minX);
-                float penRight = std::fabs(maxX - pos.x);
-                float penFront = std::fabs(pos.z - minZ);
-                float penBack = std::fabs(maxZ - pos.z);
-                float minPen = std::min({penLeft, penRight, penFront, penBack});
-                if (minPen == penLeft) pos.x = minX - radius;
-                else if (minPen == penRight) pos.x = maxX + radius;
-                else if (minPen == penFront) pos.z = minZ - radius;
-                else pos.z = maxZ + radius;
-            }
+        float hx = b.size.x * 0.5f + radius;
+        float hz = b.size.z * 0.5f + radius;
+        float dx = pos.x - b.center.x;
+        float dz = pos.z - b.center.z;
+        if (std::fabs(dx) < hx && std::fabs(dz) < hz) {
+            float px = hx - std::fabs(dx);
+            float pz = hz - std::fabs(dz);
+            if (px < pz) pos.x += (dx >= 0.0f ? px : -px);
+            else pos.z += (dz >= 0.0f ? pz : -pz);
         }
     }
-
-    float limit = halfSize_ - 12.0f;
+    float limit = halfSize_ * 0.48f;
     pos.x = std::clamp(pos.x, -limit, limit);
     pos.z = std::clamp(pos.z, -limit, limit);
 }
 
 float Terrain::GetSupportHeight(float x, float z, float radius, float currentFootY) const {
-    float bestY = GetHeightAt(x, z);
-
-    for (const auto& box : boxes_) {
-        if (box.isRoof || box.destroyed) continue;
-        float minX = box.center.x - box.size.x * 0.5f - radius * 0.7f;
-        float maxX = box.center.x + box.size.x * 0.5f + radius * 0.7f;
-        float minZ = box.center.z - box.size.z * 0.5f - radius * 0.7f;
-        float maxZ = box.center.z + box.size.z * 0.5f + radius * 0.7f;
-        float topY = box.center.y + box.size.y * 0.5f;
-
-        if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
-            if (currentFootY >= topY - 0.55f && topY > bestY) {
-                bestY = topY;
-            }
+    float support = GetHeightAt(x, z);
+    for (const auto& b : boxes_) {
+        if (b.destroyed || b.decor) continue;
+        float topY = b.center.y + b.size.y * 0.5f;
+        if (topY > currentFootY + 0.85f) continue;
+        float hx = b.size.x * 0.5f + radius * 0.6f;
+        float hz = b.size.z * 0.5f + radius * 0.6f;
+        if (std::fabs(x - b.center.x) <= hx && std::fabs(z - b.center.z) <= hz) {
+            if (topY > support) support = topY;
         }
     }
-
-    return bestY;
+    return support;
 }
 
 } // namespace lf::world

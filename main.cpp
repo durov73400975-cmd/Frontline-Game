@@ -1,19 +1,21 @@
+#include <algorithm>
 #include <cmath>
 
 #include "raylib.h"
 
 #include "audio.hpp"
-#include "config.hpp"
-#include "profile.hpp"
 #include "bots.hpp"
-#include "player.hpp"
-#include "vehicles.hpp"
-#include "weapons.hpp"
-#include "network.hpp"
-#include "renderer.hpp"
+#include "config.hpp"
+#include "environment.hpp"
 #include "hud.hpp"
 #include "menu.hpp"
+#include "network.hpp"
+#include "player.hpp"
+#include "profile.hpp"
+#include "renderer.hpp"
 #include "terrain.hpp"
+#include "vehicles.hpp"
+#include "weapons.hpp"
 
 int main() {
     auto cfg = lf::core::LoadConfig("config.json");
@@ -23,7 +25,7 @@ int main() {
     InitWindow(0, 0, "Linia Fronta");
 #else
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
-    InitWindow(cfg.width, cfg.height, "Linia Fronta (C++ Stage 11)");
+    InitWindow(cfg.width, cfg.height, "Linia Fronta — AAA Tactical Edition (C++20)");
 #endif
 
     SetExitKey(KEY_NULL);
@@ -36,18 +38,23 @@ int main() {
     terrain.BuildGraphics();
 
     lf::gameplay::Player player;
+    if (profile.savedCredits > player.GetCredits()) {
+        player.AddCredits(profile.savedCredits - player.GetCredits());
+    }
     player.Respawn(terrain);
 
     lf::gameplay::BotSystem bots;
     bots.SetMode(lf::gameplay::GameMode::Skirmish8, terrain);
 
     lf::gameplay::WeaponSystem weapons;
+    weapons.ApplyLoadout(profile);
     weapons.ResetTargetsAndAmmo(terrain);
 
     lf::gameplay::VehicleSystem vehicles;
     vehicles.SpawnDefaults(terrain);
 
     lf::net::NetworkClient net;
+    lf::world::EnvironmentSystem env;
     lf::render::Renderer renderer;
     lf::ui::MenuScreen menu;
 
@@ -57,6 +64,7 @@ int main() {
     int prevKills = 0;
     int prevDeaths = 0;
     int prevHits = 0;
+    int prevScore = 0;
 
     float elapsed = 0.0f;
     bool quitRequested = false;
@@ -65,12 +73,16 @@ int main() {
         int dk = weapons.GetKills() - prevKills;
         int dd = player.GetDeaths() - prevDeaths;
         int dh = weapons.GetHits() - prevHits;
+        int ds = weapons.GetScore() - prevScore;
         if (dk > 0) profile.totalKills += dk;
         if (dd > 0) profile.totalDeaths += dd;
         if (dh > 0) profile.totalHits += dh;
+        if (ds > 0) profile.totalScore += ds;
         prevKills = weapons.GetKills();
         prevDeaths = player.GetDeaths();
         prevHits = weapons.GetHits();
+        prevScore = weapons.GetScore();
+        if (weapons.GetBestStreak() > profile.bestStreak) profile.bestStreak = weapons.GetBestStreak();
         if (bots.GetWave() > profile.bestWave) profile.bestWave = bots.GetWave();
         profile.savedCredits = player.GetCredits();
         profile.RefreshAchievements();
@@ -87,19 +99,50 @@ int main() {
         player.Respawn(terrain);
     };
 
-    auto cycleMap = [&]() {
-        terrain.NextMap();
+    auto selectMap = [&](const std::string& mapId) {
+        terrain.SetMap(mapId);
         cfg.defaultMap = terrain.GetMapId();
         bots.SetMode(bots.GetMode(), terrain);
         vehicles.SpawnDefaults(terrain);
         if (bots.GetMode() == lf::gameplay::GameMode::Train) weapons.ResetTargetsAndAmmo(terrain);
         player.Respawn(terrain);
+        lf::core::SaveConfig("config.json", cfg);
+    };
+
+    auto cycleMap = [&]() {
+        terrain.NextMap();
+        selectMap(terrain.GetMapId());
     };
 
     auto toggleNet = [&]() {
         if (net.GetStatus().mode == lf::net::NetMode::Offline) net.StartHost("LF-01");
         else if (net.GetStatus().mode == lf::net::NetMode::Host) net.ConnectToRoom("LF-01");
         else net.SetOffline();
+    };
+
+    auto handleMenuAction = [&](lf::ui::MenuAction act) {
+        if (act == lf::ui::MenuAction::StartOrResume) {
+            if (state == AppState::MainMenu) profile.matchesPlayed++;
+            state = AppState::Playing;
+            menu.SetPage(lf::ui::MenuPage::Main);
+            player.SetCursorLocked(true);
+        } else if (act == lf::ui::MenuAction::CycleMode) {
+            cycleMode();
+        } else if (act == lf::ui::MenuAction::SelectMap) {
+            selectMap(menu.GetPendingMapId());
+        } else if (act == lf::ui::MenuAction::ToggleOnline) {
+            toggleNet();
+        } else if (act == lf::ui::MenuAction::ReturnToLobby) {
+            syncProfile();
+            state = AppState::MainMenu;
+            menu.SetPage(lf::ui::MenuPage::Main);
+            player.SetCursorLocked(false);
+        } else if (act == lf::ui::MenuAction::ApplyGraphics) {
+            SetTargetFPS(cfg.targetFps);
+            lf::core::SaveConfig("config.json", cfg);
+        } else if (act == lf::ui::MenuAction::ExitGame) {
+            quitRequested = true;
+        }
     };
 
     while (!WindowShouldClose() && !quitRequested) {
@@ -110,15 +153,28 @@ int main() {
 
         if (state == AppState::Playing && IsKeyPressed(KEY_ESCAPE)) {
             state = AppState::Paused;
+            menu.SetPage(lf::ui::MenuPage::Main);
             player.SetCursorLocked(false);
             syncProfile();
         } else if (state == AppState::Paused && IsKeyPressed(KEY_ESCAPE)) {
-            state = AppState::Playing;
-            player.SetCursorLocked(true);
+            if (menu.GetPage() != lf::ui::MenuPage::Main) {
+                menu.SetPage(lf::ui::MenuPage::Main);
+            } else {
+                state = AppState::Playing;
+                player.SetCursorLocked(true);
+            }
         }
 
         if (state == AppState::Playing) {
-            if (IsKeyPressed(KEY_F1)) {
+            if (IsKeyPressed(KEY_B)) {
+                state = AppState::Paused;
+                menu.SetPage(lf::ui::MenuPage::Shop);
+                player.SetCursorLocked(false);
+            } else if (IsKeyPressed(KEY_I)) {
+                state = AppState::Paused;
+                menu.SetPage(lf::ui::MenuPage::Inventory);
+                player.SetCursorLocked(false);
+            } else if (IsKeyPressed(KEY_F1)) {
                 bots.SetMode(lf::gameplay::GameMode::Train, terrain);
                 weapons.ResetTargetsAndAmmo(terrain);
                 vehicles.SpawnDefaults(terrain);
@@ -141,8 +197,21 @@ int main() {
             }
 
             if (IsKeyPressed(KEY_M)) cycleMap();
-            if (IsKeyPressed(KEY_E)) vehicles.ToggleVehicle(player);
-            if (IsKeyPressed(KEY_G)) vehicles.ToggleDrone(player);
+            if (IsKeyPressed(KEY_F5)) env.CycleWeather();
+            if (IsKeyPressed(KEY_F6)) env.CycleTimeOfDay();
+            if (vehicles.IsInDrone()) {
+                audio.PlayDroneHum(vehicles.GetDrone().throttle);
+                if (IsKeyPressed(cfg.keys.droneCamera)) vehicles.CycleDroneCamera();
+            } else if (const auto* av = vehicles.GetActiveVehicle()) {
+                audio.PlayEngineLoop(av->rpm, av->isArmored, 0.85f);
+                if (IsKeyPressed(cfg.keys.vehCamera)) vehicles.CycleVehicleCamera();
+                if (IsKeyPressed(cfg.keys.vehLights)) vehicles.ToggleLights();
+                if (IsKeyPressed(cfg.keys.vehSignalLeft)) vehicles.ToggleTurnSignal(-1);
+                if (IsKeyPressed(cfg.keys.vehSignalRight)) vehicles.ToggleTurnSignal(1);
+                if (IsKeyPressed(cfg.keys.vehSeatNext)) vehicles.CycleSeat();
+            }
+            if (IsKeyPressed(cfg.keys.vehEnterExit)) vehicles.ToggleVehicle(player, terrain);
+            if (IsKeyPressed(cfg.keys.droneToggle)) vehicles.ToggleDrone(player);
 
             if (!player.IsDead() && !vehicles.IsInVehicle() && !vehicles.IsInDrone()) {
                 for (int i = 0; i < weapons.GetWeaponCount(); ++i) {
@@ -152,10 +221,6 @@ int main() {
                 if (wheel > 0.1f) weapons.CycleWeapon(-1);
                 else if (wheel < -0.1f) weapons.CycleWeapon(1);
 
-                if (IsKeyPressed(KEY_B) && player.SpendCredits(100)) {
-                    weapons.RefillAmmo();
-                    audio.PlayReload();
-                }
                 if (IsKeyPressed(KEY_X)) weapons.CycleFireMode();
                 if (IsKeyPressed(KEY_LEFT_BRACKET)) weapons.AdjustZero(-1);
                 if (IsKeyPressed(KEY_RIGHT_BRACKET)) weapons.AdjustZero(1);
@@ -168,18 +233,25 @@ int main() {
             }
 
             terrain.Update(dt);
+            env.Update(dt, vehicles.GetActiveCamera(player).position);
 
+            float effSens = player.IsAiming() ? cfg.mouseSensitivity * cfg.adsSensitivity : cfg.mouseSensitivity;
             if (!vehicles.IsInVehicle() && !vehicles.IsInDrone()) {
-                player.Update(dt, terrain, cfg.mouseSensitivity);
+                player.Update(dt, terrain, effSens);
             } else if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_L)) {
-                player.Update(0.0f, terrain, cfg.mouseSensitivity);
+                player.Update(0.0f, terrain, effSens);
             }
 
             size_t prevBlasts = vehicles.GetBlasts().size();
-            vehicles.Update(dt, terrain, player, bots, cfg.mouseSensitivity);
+            bool prevMarker = vehicles.GetDrone().lastMarker.active;
+            vehicles.Update(dt, terrain, env, player, bots, cfg, effSens);
+            if (vehicles.IsInDrone() && vehicles.GetDrone().lastMarker.active && !prevMarker) {
+                audio.PlayBeaconPing();
+            }
             if (vehicles.GetBlasts().size() > prevBlasts) {
-                audio.PlayExplosion();
+                audio.PlayExplosionAt(vehicles.GetBlasts().back().pos, player.GetEyePosition());
                 profile.totalExplosiveKills++;
+                weapons.AddScore(200);
             }
 
             bots.Update(dt, terrain, player);
@@ -193,10 +265,7 @@ int main() {
             float recoilYaw = 0.0f;
             size_t prevExp = weapons.GetExplosions().size();
             weapons.Update(
-                dt,
-                terrain,
-                bots,
-                player,
+                dt, terrain, bots, player,
                 player.GetEyePosition(),
                 player.GetAimDirection(),
                 IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsKeyDown(KEY_F),
@@ -205,18 +274,16 @@ int main() {
                 player.GetStance() == lf::gameplay::Stance::Crouching,
                 player.GetStance() == lf::gameplay::Stance::Prone,
                 IsKeyPressed(KEY_R) && !player.IsDead(),
-                allowGun,
-                recoilPitch,
-                recoilYaw);
+                allowGun, recoilPitch, recoilYaw);
 
             if (weapons.ConsumeShotEvent()) {
-                const auto* id = weapons.GetCurrentSlot().def->id;
+                const auto cat = weapons.GetCurrentSlot().def->category;
                 float pitch = 1.0f;
-                if (TextIsEqual(id, "snp")) pitch = 0.72f;
-                else if (TextIsEqual(id, "pst")) pitch = 1.25f;
-                else if (TextIsEqual(id, "smg")) pitch = 1.18f;
-                else if (TextIsEqual(id, "sg")) pitch = 0.65f;
-                else if (TextIsEqual(id, "rpg")) pitch = 0.55f;
+                if (cat == lf::gameplay::WeaponCategory::Sniper) pitch = 0.72f;
+                else if (cat == lf::gameplay::WeaponCategory::Pistol) pitch = 1.25f;
+                else if (cat == lf::gameplay::WeaponCategory::SMG) pitch = 1.18f;
+                else if (cat == lf::gameplay::WeaponCategory::SG) pitch = 0.65f;
+                else if (cat == lf::gameplay::WeaponCategory::Heavy) pitch = 0.55f;
                 audio.PlayGunshot(pitch);
             }
             if (weapons.ConsumeReloadEvent()) audio.PlayReload();
@@ -226,15 +293,12 @@ int main() {
                 audio.PlayHit(head);
                 if (head) profile.totalHeadshots++;
             }
-            if (weapons.GetExplosions().size() > prevExp) {
-                audio.PlayExplosion();
-            }
+            if (weapons.GetExplosions().size() > prevExp) audio.PlayExplosionAt(weapons.GetExplosions().back().pos, player.GetEyePosition());
 
             if (recoilPitch != 0.0f || recoilYaw != 0.0f) {
                 player.ApplyRecoil(recoilPitch, recoilYaw);
             }
 
-            // Оновлення мережевого тіка (20 Hz інтерфейс)
             lf::net::PlayerStatePacket pkt;
             pkt.x = player.GetPosition().x;
             pkt.y = player.GetPosition().y;
@@ -246,55 +310,44 @@ int main() {
         }
 
         BeginDrawing();
-        ClearBackground(terrain.GetSkyColor());
+        ClearBackground(env.GetSkyColor(terrain.GetSkyColor()));
 
         if (state == AppState::MainMenu) {
+            // Cinematic rotating camera over Bakhmut / Mariupol / Avdiivka
             Camera3D menuCam{};
-            menuCam.position = {std::cos(elapsed * 0.14f) * 68.0f, 26.0f, std::sin(elapsed * 0.14f) * 68.0f};
-            menuCam.target = {0.0f, 2.0f, 0.0f};
+            menuCam.position = {std::cos(elapsed * 0.10f) * 145.0f, 52.0f, std::sin(elapsed * 0.10f) * 145.0f};
+            menuCam.target = {0.0f, 6.0f, 0.0f};
             menuCam.up = {0.0f, 1.0f, 0.0f};
-            menuCam.fovy = 60.0f;
+            menuCam.fovy = 58.0f;
             menuCam.projection = CAMERA_PERSPECTIVE;
 
             BeginMode3D(menuCam);
             if (terrain.HasGraphics()) DrawModel(terrain.GetModel(), {0.0f, 0.0f, 0.0f}, 1.0f, WHITE);
+            if (terrain.GetMapId() == "mariupol") {
+                DrawPlane({0.0f, terrain.GetWaterLevel(), 520.0f}, {1600.0f, 640.0f}, Color{36, 98, 138, 215});
+            }
             for (const auto& box : terrain.GetBoxes()) {
-                if (!box.destroyed) DrawCube(box.center, box.size.x, box.size.y, box.size.z, box.color);
+                if (box.destroyed || box.lodTier == 2) continue;
+                if (box.shape == 1) {
+                    DrawCylinder({box.center.x, box.center.y - box.size.y * 0.5f, box.center.z},
+                                 box.size.x * 0.5f, box.size.x * 0.5f, box.size.y, 10, box.color);
+                } else {
+                    DrawCube(box.center, box.size.x, box.size.y, box.size.z, box.color);
+                }
             }
             EndMode3D();
 
-            auto act = menu.Draw(false, cfg, profile, terrain, bots, net);
-            if (act == lf::ui::MenuAction::StartOrResume) {
-                state = AppState::Playing;
-                profile.matchesPlayed++;
-                player.SetCursorLocked(true);
-            } else if (act == lf::ui::MenuAction::CycleMode) {
-                cycleMode();
-            } else if (act == lf::ui::MenuAction::CycleMap) {
-                cycleMap();
-            } else if (act == lf::ui::MenuAction::ToggleOnline) {
-                toggleNet();
-            } else if (act == lf::ui::MenuAction::ExitGame) {
-                quitRequested = true;
-            }
+            auto act = menu.Draw(false, cfg, profile, player, weapons, terrain, bots, net);
+            handleMenuAction(act);
         } else {
-            renderer.DrawWorld(terrain, player, weapons, bots, vehicles, elapsed);
-            lf::ui::DrawHud(terrain, player, weapons, bots, vehicles, IsKeyDown(KEY_P));
+            renderer.DrawWorld(terrain, env, player, weapons, bots, vehicles, cfg, elapsed);
+            lf::ui::DrawHud(terrain, player, weapons, bots, vehicles, cfg,
+                            renderer.GetLastRenderedBoxes(), renderer.GetLastCulledBoxes(),
+                            IsKeyDown(KEY_P));
 
             if (state == AppState::Paused) {
-                auto act = menu.Draw(true, cfg, profile, terrain, bots, net);
-                if (act == lf::ui::MenuAction::StartOrResume) {
-                    state = AppState::Playing;
-                    player.SetCursorLocked(true);
-                } else if (act == lf::ui::MenuAction::CycleMode) {
-                    cycleMode();
-                } else if (act == lf::ui::MenuAction::CycleMap) {
-                    cycleMap();
-                } else if (act == lf::ui::MenuAction::ToggleOnline) {
-                    toggleNet();
-                } else if (act == lf::ui::MenuAction::ExitGame) {
-                    quitRequested = true;
-                }
+                auto act = menu.Draw(true, cfg, profile, player, weapons, terrain, bots, net);
+                handleMenuAction(act);
             }
         }
 
