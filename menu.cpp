@@ -30,7 +30,7 @@ MenuAction MenuScreen::Draw(bool isPause,
     int w = GetScreenWidth();
     int h = GetScreenHeight();
 
-    DrawRectangle(0, 0, w, h, Color{8, 12, 10, isPause ? 160 : 120});
+    DrawRectangle(0, 0, w, h, Color{8, 12, 10, static_cast<unsigned char>(isPause ? 160 : 120)});
 
     int panelW = std::min(380, w - 36);
     int panelH = 492;
