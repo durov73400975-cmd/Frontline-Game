@@ -34,12 +34,17 @@ FetchContent_MakeAvailable(json)
 set(GAME_SOURCES
     src/main.cpp
     src/core/config.cpp
+    src/core/audio.cpp
+    src/core/profile.cpp
     src/world/terrain.cpp
     src/render/renderer.cpp
     src/gameplay/player.cpp
     src/gameplay/bots.cpp
     src/gameplay/weapons.cpp
+    src/gameplay/vehicles.cpp
+    src/net/network.cpp
     src/ui/hud.cpp
+    src/ui/menu.cpp
 )
 
 if(ANDROID)
