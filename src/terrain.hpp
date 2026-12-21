@@ -207,7 +207,7 @@ private:
     Color SampleTerrainColor(float x, float z, float h) const;
 
     std::string mapId_;
-    float halfSize_ = 3200.0f;
+    float halfSize_ = 6400.0f; // 4x larger map area (2x width x 2x depth)
     Vector3 meshOrigin_{};
     float waterLevel_ = -1.6f;
 

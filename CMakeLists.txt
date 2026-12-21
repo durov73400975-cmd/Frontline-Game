@@ -39,6 +39,7 @@ set(GAME_SOURCES
     src/hud.cpp
     src/main.cpp
     src/menu.cpp
+    src/ui_font.cpp
     src/network.cpp
     src/player.cpp
     src/profile.cpp

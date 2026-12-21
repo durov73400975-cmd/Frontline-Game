@@ -1,3 +1,4 @@
+#include "ui_font.hpp"
 #include <cmath>
 #include "menu.hpp"
 #include "vehicles.hpp"
@@ -13,8 +14,8 @@ namespace lf::ui {
 
 namespace {
 
-constexpr Color kPanelBg      {12, 16, 18, 232};
-constexpr Color kCardBg       {20, 26, 28, 235};
+constexpr Color kPanelBg      {10, 15, 22, 238};
+constexpr Color kCardBg       {16, 24, 32, 238};
 constexpr Color kGold         {245, 198, 86, 255};
 constexpr Color kGoldDim      {168, 132, 54, 210};
 constexpr Color kBtnBase      {32, 42, 44, 240};
@@ -53,12 +54,12 @@ bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol,
                   hover ? Color{kGold.r, kGold.g, kGold.b, barGlow} : border);
     // Crisp border
     DrawRectangleLinesEx(rect, hover ? 2.0f : 1.0f, hover ? kGold : border);
-    int tw = MeasureText(text, fontSize);
+    int tw = lf::ui::MeasureTextU(text, fontSize);
     int tx = static_cast<int>(rect.x + (rect.width - tw) * 0.5f) + (hover ? 2 : 0);
     int ty = static_cast<int>(rect.y + (rect.height - fontSize) * 0.5f);
     // Text shadow + crisp label
-    DrawText(text, tx + 1, ty + 1, fontSize, Color{0, 0, 0, 150});
-    DrawText(text, tx, ty, fontSize, hover ? Color{255, 245, 210, 255} : RAYWHITE);
+    lf::ui::DrawTextU(text, tx + 1, ty + 1, fontSize, Color{0, 0, 0, 150});
+    lf::ui::DrawTextU(text, tx, ty, fontSize, hover ? Color{255, 245, 210, 255} : RAYWHITE);
     return hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 
@@ -72,7 +73,7 @@ bool DrawToggleRow(Rectangle rect, const char* label, bool value) {
     const char* txt = value ? "ON" : "OFF";
     DrawRectangleRec(rect, kCardBg);
     DrawRectangleLinesEx(rect, 1.0f, Color{90, 108, 110, 160});
-    DrawText(label, static_cast<int>(rect.x + 14), static_cast<int>(rect.y + (rect.height - 16) * 0.5f), 16, RAYWHITE);
+    lf::ui::DrawTextU(label, static_cast<int>(rect.x + 14), static_cast<int>(rect.y + (rect.height - 16) * 0.5f), 16, RAYWHITE);
     Rectangle btn{rect.x + rect.width - 84, rect.y + 5, 76, rect.height - 10};
     return DrawButton(btn, txt, value ? Color{36, 108, 62, 245} : Color{76, 40, 38, 245},
                       value ? Color{48, 142, 82, 255} : Color{112, 54, 52, 255}, 15, value ? kGreenOk : Color{180, 90, 86, 200});
@@ -91,26 +92,40 @@ MenuAction MenuScreen::Draw(bool isPause,
     int w = GetScreenWidth();
     int h = GetScreenHeight();
 
-    // Cinematic dark vignette over live 3D rotating city view
-    DrawRectangle(0, 0, w, h, Color{6, 10, 12, static_cast<unsigned char>(isPause ? 175 : 128)});
-    DrawRectangle(0, 0, w, 58, Color{10, 14, 16, 240});
-    DrawRectangle(0, 58, w, 2, kGoldDim);
+    // Modern AAA tactical backdrop: deep gradient vignette + subtle animated radar grid
+    DrawRectangleGradientV(0, 0, w, h,
+        Color{6, 10, 15, static_cast<unsigned char>(isPause ? 210 : 152)},
+        Color{12, 18, 22, static_cast<unsigned char>(isPause ? 228 : 196)});
+    // Subtle tactical grid overlay
+    for (int gx = 0; gx < w; gx += 72) {
+        DrawLine(gx, 60, gx, h - 30, Color{88, 198, 232, 12});
+    }
+    for (int gy = 60; gy < h - 30; gy += 72) {
+        DrawLine(0, gy, w, gy, Color{88, 198, 232, 12});
+    }
+    // Sweeping horizontal scanner accent line
+    int scanY = 62 + static_cast<int>(std::fmod(GetTime() * 48.0, static_cast<double>(std::max(100, h - 110))));
+    DrawRectangle(0, scanY, w, 2, Color{245, 198, 86, 24});
+    // Sleek top header bar with gold & cyan accent lines
+    DrawRectangleGradientH(0, 0, w, 62, Color{10, 14, 20, 248}, Color{16, 24, 30, 242});
+    DrawRectangle(0, 62, w, 2, kGold);
+    DrawRectangle(0, 64, w, 1, Color{88, 198, 232, 140});
 
     // Top AAA header bar
-    DrawText("LINIA FRONTA", 24, 14, 28, kGold);
-    DrawText("AAA TACTICAL EDITION  |  C++20", 242, 23, 14, kMuted);
+    lf::ui::DrawTextU("LINIA FRONTA", 24, 14, 28, kGold);
+    lf::ui::DrawTextU("AAA TACTICAL EDITION  |  C++20", 242, 23, 14, kMuted);
 
-    const char* status = TextFormat("MAP: %s   |   SCORE: %d   |   $%d   |   ARSENAL: %d/44",
+    const char* status = TextFormat("MAP (4x): %s   |   SCORE: %d   |   $%d   |   ARSENAL: %d/44",
                                     terrain.GetCurrentMapInfo().displayName,
                                     weapons.GetScore(),
                                     player.GetCredits(),
                                     static_cast<int>(profile.ownedWeapons.size()));
-    int sw = MeasureText(status, 15);
-    DrawText(status, std::max(490, w - sw - 24), 22, 15, RAYWHITE);
+    int sw = lf::ui::MeasureTextU(status, 15);
+    lf::ui::DrawTextU(status, std::max(490, w - sw - 24), 22, 15, RAYWHITE);
 
     // Subtle bottom bar
     DrawRectangle(0, h - 30, w, 30, Color{10, 14, 16, 225});
-    DrawText("ESC: Pause/Lobby  |  B: Shop  |  I: Inventory  |  E: Vehicle  |  G: FPV Drone  |  R: Reload  |  V: 1P/3P",
+    lf::ui::DrawTextU("ESC: Pause/Lobby  |  B: Shop  |  I: Inventory  |  E: Vehicle  |  G: FPV Drone  |  R: Reload  |  V: 1P/3P",
              20, h - 22, 13, kMuted);
 
     activeCfg_ = &cfg;
@@ -154,9 +169,9 @@ MenuAction MenuScreen::DrawMainPage(bool isPause,
     // Live animated scrolling tactical ticker at bottom
     const char* ticker = TextFormat("LIVE FEED  //  %s (%s)  //  MODE: %s  //  44 WEAPONS  //  4 RECON DRONES  //  7 LANGUAGES",
                                     terrain.GetCurrentMapInfo().displayName, terrain.GetCurrentMapInfo().sizeLabel, bots.GetModeName());
-    int tickW = MeasureText(ticker, 13);
+    int tickW = lf::ui::MeasureTextU(ticker, 13);
     int tickX = scrW - static_cast<int>(std::fmod(animT * 58.0f, static_cast<float>(scrW + tickW)));
-    DrawText(ticker, tickX, scrH - 22, 13, Color{232, 200, 110, 225});
+    lf::ui::DrawTextU(ticker, tickX, scrH - 22, 13, Color{232, 200, 110, 225});
 
     // Animated tactical radar widget in bottom-right of Lobby
     if (scrW > 880) {
@@ -174,14 +189,14 @@ MenuAction MenuScreen::DrawMainPage(bool isPause,
         DrawCircle(radX + 18, radY - 14, 3.0f, Color{250, 92, 82, bp});
         DrawCircle(radX - 22, radY + 12, 3.0f, Color{88, 200, 255, bp});
         DrawCircle(radX + 6, radY + 24, 2.5f, Color{250, 208, 92, bp});
-        DrawText("RADAR", radX - 20, radY + 58, 10, Color{110, 230, 155, 200});
+        lf::ui::DrawTextU("RADAR", radX - 20, radY + 58, 10, Color{110, 230, 155, 200});
     }
 
     // Breathing animated gold divider under title
     float divFrac = 0.55f + 0.45f * std::sin(animT * 2.4f);
-    DrawText(isPause ? "MATCH PAUSED" : "COMMAND LOBBY", px + 22, py + 18, 22, kGold);
+    lf::ui::DrawTextU(isPause ? "MATCH PAUSED" : "COMMAND LOBBY", px + 22, py + 18, 22, kGold);
     DrawRectangle(px + 22, py + 42, static_cast<int>((panelW - 44) * divFrac), 2, kGold);
-    DrawText(TextFormat("ACTIVE MAP: %s  (%s)", terrain.GetCurrentMapInfo().displayName, terrain.GetCurrentMapInfo().sizeLabel),
+    lf::ui::DrawTextU(TextFormat("ACTIVE MAP: %s  (%s)", terrain.GetCurrentMapInfo().displayName, terrain.GetCurrentMapInfo().sizeLabel),
              px + 22, py + 46, 13, kMuted);
 
     float bx = static_cast<float>(px + 22);
@@ -251,13 +266,13 @@ MenuAction MenuScreen::DrawMainPage(bool isPause,
         const auto& info = terrain.GetCurrentMapInfo();
         DrawRectangle(cx, cy, cw, 210, kPanelBg);
         DrawRectangleLines(cx, cy, cw, 210, Color{88, 108, 110, 170});
-        DrawText(info.displayName, cx + 20, cy + 16, 24, kGold);
-        DrawText(info.region, cx + 20, cy + 44, 14, kCyan);
-        DrawText(TextFormat("Scale: %s", info.sizeLabel), cx + 20, cy + 72, 15, RAYWHITE);
-        DrawText("Key Landmarks:", cx + 20, cy + 98, 14, kMuted);
-        DrawText(info.landmarks, cx + 20, cy + 118, 13, RAYWHITE);
-        DrawText(TextFormat("LOD Detail Budget:"), cx + 20, cy + 148, 13, kMuted);
-        DrawText(TextFormat("Buildings %dK | Vehicles %dK | World %dK",
+        lf::ui::DrawTextU(info.displayName, cx + 20, cy + 16, 24, kGold);
+        lf::ui::DrawTextU(info.region, cx + 20, cy + 44, 14, kCyan);
+        lf::ui::DrawTextU(TextFormat("Scale: %s", info.sizeLabel), cx + 20, cy + 72, 15, RAYWHITE);
+        lf::ui::DrawTextU("Key Landmarks:", cx + 20, cy + 98, 14, kMuted);
+        lf::ui::DrawTextU(info.landmarks, cx + 20, cy + 118, 13, RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("LOD Detail Budget:"), cx + 20, cy + 148, 13, kMuted);
+        lf::ui::DrawTextU(TextFormat("Buildings %dK | Vehicles %dK | World %dK",
                             info.buildingDetailBudget / 1000,
                             info.vehicleDetailBudget / 1000,
                             info.worldDetailBudget / 1000),
@@ -278,7 +293,7 @@ MenuAction MenuScreen::DrawMapsPage(const lf::world::Terrain& terrain) {
     DrawRectangle(px, py, panelW, panelH, kPanelBg);
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
-    DrawText("SELECT THEATER OF OPERATIONS", px + 26, py + 20, 24, kGold);
+    lf::ui::DrawTextU("SELECT THEATER OF OPERATIONS", px + 26, py + 20, 24, kGold);
     if (DrawButton({static_cast<float>(px + panelW - 140), static_cast<float>(py + 16), 114, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
@@ -309,15 +324,15 @@ MenuAction MenuScreen::DrawMapsPage(const lf::world::Terrain& terrain) {
         if (i == 1) DrawRectangle(cx + 12, cy + 122, cardW - 24, 18, Color{36, 98, 138, 255}); // Azov Sea
         if (i == 0) DrawRectangle(cx + cardW / 2 - 12, cy + 12, 24, 128, Color{46, 94, 118, 200}); // Bakhmutka River
 
-        DrawText(m.displayName, cx + 16, cy + 152, 24, active ? kGold : RAYWHITE);
-        DrawText(m.region, cx + 16, cy + 180, 14, kCyan);
-        DrawText(TextFormat("Scale: %s", m.sizeLabel), cx + 16, cy + 206, 15, RAYWHITE);
-        DrawText("Landmarks:", cx + 16, cy + 234, 13, kMuted);
-        DrawText(m.landmarks, cx + 16, cy + 252, 13, RAYWHITE);
+        lf::ui::DrawTextU(m.displayName, cx + 16, cy + 152, 24, active ? kGold : RAYWHITE);
+        lf::ui::DrawTextU(m.region, cx + 16, cy + 180, 14, kCyan);
+        lf::ui::DrawTextU(TextFormat("Scale: %s", m.sizeLabel), cx + 16, cy + 206, 15, RAYWHITE);
+        lf::ui::DrawTextU("Landmarks:", cx + 16, cy + 234, 13, kMuted);
+        lf::ui::DrawTextU(m.landmarks, cx + 16, cy + 252, 13, RAYWHITE);
 
-        DrawText(TextFormat("Buildings: %dK detail", m.buildingDetailBudget / 1000), cx + 16, cy + 292, 13, kGreenOk);
-        DrawText(TextFormat("Vehicles:  %dK detail", m.vehicleDetailBudget / 1000), cx + 16, cy + 312, 13, kGreenOk);
-        DrawText(TextFormat("World:     %dK detail", m.worldDetailBudget / 1000), cx + 16, cy + 332, 13, kGreenOk);
+        lf::ui::DrawTextU(TextFormat("Buildings: %dK detail", m.buildingDetailBudget / 1000), cx + 16, cy + 292, 13, kGreenOk);
+        lf::ui::DrawTextU(TextFormat("Vehicles:  %dK detail", m.vehicleDetailBudget / 1000), cx + 16, cy + 312, 13, kGreenOk);
+        lf::ui::DrawTextU(TextFormat("World:     %dK detail", m.worldDetailBudget / 1000), cx + 16, cy + 332, 13, kGreenOk);
 
         Rectangle btn{static_cast<float>(cx + 16), static_cast<float>(cy + cardH - 52), static_cast<float>(cardW - 32), 38};
         if (DrawButton(btn, active ? "SELECTED" : "SELECT MAP",
@@ -343,7 +358,7 @@ MenuAction MenuScreen::DrawShopPage(lf::core::PlayerProfile& profile,
     DrawRectangle(px, py, panelW, panelH, kPanelBg);
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
-    DrawText(TextFormat("ARSENAL SHOP  |  44 WEAPONS  |  CREDITS: $%d", player.GetCredits()), px + 24, py + 18, 22, kGold);
+    lf::ui::DrawTextU(TextFormat("ARSENAL SHOP  |  44 WEAPONS  |  CREDITS: $%d", player.GetCredits()), px + 24, py + 18, 22, kGold);
     if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
@@ -391,20 +406,20 @@ MenuAction MenuScreen::DrawShopPage(lf::core::PlayerProfile& profile,
         DrawRectangle(cx, cy, cardW, cardH, kCardBg);
         DrawRectangleLines(cx, cy, cardW, cardH, eqSlot >= 0 ? kGold : (owned ? kGreenOk : Color{86, 102, 104, 160}));
 
-        DrawText(d->name, cx + 14, cy + 10, 19, RAYWHITE);
+        lf::ui::DrawTextU(d->name, cx + 14, cy + 10, 19, RAYWHITE);
         const char* badge = eqSlot >= 0 ? TextFormat("SLOT %d", eqSlot + 1) : (owned ? "OWNED" : TextFormat("$%d", d->price));
         Color badgeCol = eqSlot >= 0 ? kGold : (owned ? kGreenOk : kCyan);
-        int bw = MeasureText(badge, 16);
-        DrawText(badge, cx + cardW - bw - 14, cy + 12, 16, badgeCol);
+        int bw = lf::ui::MeasureTextU(badge, 16);
+        lf::ui::DrawTextU(badge, cx + cardW - bw - 14, cy + 12, 16, badgeCol);
 
-        DrawText(TextFormat("DMG %.0f   RPM %.0f   MAG %d/%d", d->damage * d->pellets, d->fireRate * 60.0f, d->magSize, d->maxReserve),
+        lf::ui::DrawTextU(TextFormat("DMG %.0f   RPM %.0f   MAG %d/%d", d->damage * d->pellets, d->fireRate * 60.0f, d->magSize, d->maxReserve),
                  cx + 14, cy + 36, 13, kMuted);
 
-        DrawText("DMG", cx + 14, cy + 58, 12, kMuted);
+        lf::ui::DrawTextU("DMG", cx + 14, cy + 58, 12, kMuted);
         DrawStatBar(cx + 52, cy + 60, 140, 8, (d->damage * d->pellets) / 160.0f, Color{230, 124, 62, 255});
-        DrawText("SPD", cx + 14, cy + 74, 12, kMuted);
+        lf::ui::DrawTextU("SPD", cx + 14, cy + 74, 12, kMuted);
         DrawStatBar(cx + 52, cy + 76, 140, 8, d->muzzleSpeed / 420.0f, kCyan);
-        DrawText("ROF", cx + 14, cy + 90, 12, kMuted);
+        lf::ui::DrawTextU("ROF", cx + 14, cy + 90, 12, kMuted);
         DrawStatBar(cx + 52, cy + 92, 140, 8, d->fireRate / 18.0f, kGreenOk);
 
         Rectangle actionBtn{static_cast<float>(cx + cardW - 150), static_cast<float>(cy + cardH - 42), 136, 30};
@@ -429,7 +444,7 @@ MenuAction MenuScreen::DrawShopPage(lf::core::PlayerProfile& profile,
     if (DrawButton({static_cast<float>(px + 24), static_cast<float>(botY), 100, 32}, "< PREV", kBtnBase, kBtnHover, 14)) {
         shopScroll_ = std::max(0, shopScroll_ - 1);
     }
-    DrawText(TextFormat("Page %d / %d", shopScroll_ + 1, totalPages), px + 140, botY + 8, 15, RAYWHITE);
+    lf::ui::DrawTextU(TextFormat("Page %d / %d", shopScroll_ + 1, totalPages), px + 140, botY + 8, 15, RAYWHITE);
     if (DrawButton({static_cast<float>(px + 230), static_cast<float>(botY), 100, 32}, "NEXT >", kBtnBase, kBtnHover, 14)) {
         shopScroll_ = std::min(totalPages - 1, shopScroll_ + 1);
     }
@@ -456,14 +471,14 @@ MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
     DrawRectangle(px, py, panelW, panelH, kPanelBg);
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
-    DrawText("INVENTORY & LOADOUT (7 SLOTS)", px + 24, py + 18, 22, kGold);
+    lf::ui::DrawTextU("INVENTORY & LOADOUT (7 SLOTS)", px + 24, py + 18, 22, kGold);
     if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
 
     // Left column: 7 loadout slots
     int leftW = 340;
-    DrawText("ACTIVE LOADOUT (Select slot to replace):", px + 24, py + 62, 14, kMuted);
+    lf::ui::DrawTextU("ACTIVE LOADOUT (Select slot to replace):", px + 24, py + 62, 14, kMuted);
     for (int i = 0; i < 7; ++i) {
         bool sel = (selectedSlot_ == i);
         const auto& slot = weapons.GetSlot(i);
@@ -475,14 +490,14 @@ MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
         }
     }
 
-    DrawText(TextFormat("Bandages: %d   Morphine: %d   Credits: $%d",
+    lf::ui::DrawTextU(TextFormat("Bandages: %d   Morphine: %d   Credits: $%d",
                         player.GetBandages(), player.GetMorphine(), player.GetCredits()),
              px + 24, py + panelH - 40, 15, kGreenOk);
 
     // Right column: Owned weapons grid
     int rx = px + 24 + leftW + 24;
     int rw = panelW - 48 - leftW - 24;
-    DrawText(TextFormat("OWNED WEAPONS (%d / 44)  ->  Click to equip in Slot %d",
+    lf::ui::DrawTextU(TextFormat("OWNED WEAPONS (%d / 44)  ->  Click to equip in Slot %d",
                         static_cast<int>(profile.ownedWeapons.size()), selectedSlot_ + 1),
              rx, py + 62, 14, kCyan);
 
@@ -503,8 +518,8 @@ MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
 
         DrawRectangle(cx, cy, cw, 84, kCardBg);
         DrawRectangleLines(cx, cy, cw, 84, eqSlot >= 0 ? kGold : Color{86, 102, 104, 160});
-        DrawText(d->name, cx + 12, cy + 10, 18, RAYWHITE);
-        DrawText(TextFormat("%s | DMG %.0f | MAG %d", lf::gameplay::GetCategoryShortName(d->category), d->damage * d->pellets, d->magSize),
+        lf::ui::DrawTextU(d->name, cx + 12, cy + 10, 18, RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("%s | DMG %.0f | MAG %d", lf::gameplay::GetCategoryShortName(d->category), d->damage * d->pellets, d->magSize),
                  cx + 12, cy + 34, 13, kMuted);
 
         Rectangle eqBtn{static_cast<float>(cx + 12), static_cast<float>(cy + 52), static_cast<float>(cw - 24), 24};
@@ -518,7 +533,7 @@ MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
     // Buyable Observation Drone Fleet bar (non-weaponized recon UAVs)
     {
         int dy = botY + 42;
-        DrawText("RECON DRONES (BUY / EQUIP):", px + 24, dy + 6, 13, kCyan);
+        lf::ui::DrawTextU("RECON DRONES (BUY / EQUIP):", px + 24, dy + 6, 13, kCyan);
         const auto& dcat = lf::gameplay::GetDroneCatalog();
         float dx = static_cast<float>(px + 250);
         float dw = static_cast<float>((panelW - 274) / static_cast<int>(dcat.size()) - 6);
@@ -546,7 +561,7 @@ MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
     if (DrawButton({static_cast<float>(rx), static_cast<float>(botY), 96, 32}, "< PREV", kBtnBase, kBtnHover, 14)) {
         invScroll_ = std::max(0, invScroll_ - 1);
     }
-    DrawText(TextFormat("Page %d / %d", invScroll_ + 1, totalPages), rx + 112, botY + 8, 15, RAYWHITE);
+    lf::ui::DrawTextU(TextFormat("Page %d / %d", invScroll_ + 1, totalPages), rx + 112, botY + 8, 15, RAYWHITE);
     if (DrawButton({static_cast<float>(rx + 210), static_cast<float>(botY), 96, 32}, "NEXT >", kBtnBase, kBtnHover, 14)) {
         invScroll_ = std::min(totalPages - 1, invScroll_ + 1);
     }
@@ -564,7 +579,7 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
     DrawRectangle(px, py, panelW, panelH, kPanelBg);
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
-    DrawText("SETTINGS", px + 26, py + 18, 24, kGold);
+    lf::ui::DrawTextU("SETTINGS", px + 26, py + 18, 24, kGold);
     if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
         return MenuAction::ApplyGraphics;
@@ -599,7 +614,7 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
         }
         y += 50;
         DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
-        DrawText(TextFormat("FPS Limit: %s", cfg.targetFps == 0 ? "UNCAPPED" : TextFormat("%d FPS", cfg.targetFps)),
+        lf::ui::DrawTextU(TextFormat("FPS Limit: %s", cfg.targetFps == 0 ? "UNCAPPED" : TextFormat("%d FPS", cfg.targetFps)),
                  static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
         if (DrawButton({lx + lw - 190, y + 5, 180, 30}, "CYCLE FPS LIMIT", kBtnBase, kBtnHover, 14)) {
             static const int fpsOpts[] = {30, 60, 120, 144, 0};
@@ -610,12 +625,12 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
         }
         y += 50;
         DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
-        DrawText(TextFormat("Draw Distance: %.0f m", cfg.drawDistance), static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("Draw Distance: %.0f m", cfg.drawDistance), static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
         if (DrawButton({lx + lw - 150, y + 5, 64, 30}, "-", kBtnBase, kBtnHover, 18)) cfg.drawDistance = std::max(250.0f, cfg.drawDistance - 60.0f);
         if (DrawButton({lx + lw - 76,  y + 5, 64, 30}, "+", kBtnBase, kBtnHover, 18)) cfg.drawDistance = std::min(1500.0f, cfg.drawDistance + 60.0f);
         y += 50;
         DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
-        DrawText(TextFormat("Field of View (FOV): %.0f deg", cfg.fov), static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("Field of View (FOV): %.0f deg", cfg.fov), static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
         if (DrawButton({lx + lw - 150, y + 5, 64, 30}, "-", kBtnBase, kBtnHover, 18)) cfg.fov = std::max(60.0f, cfg.fov - 4.0f);
         if (DrawButton({lx + lw - 76,  y + 5, 64, 30}, "+", kBtnBase, kBtnHover, 18)) cfg.fov = std::min(110.0f, cfg.fov + 4.0f);
         y += 50;
@@ -630,7 +645,7 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
         // Audio
         auto volRow = [&](const char* name, float& val) {
             DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 46, kCardBg);
-            DrawText(TextFormat("%s: %.0f%%", name, val * 100.0f), static_cast<int>(lx + 14), static_cast<int>(y + 14), 17, RAYWHITE);
+            lf::ui::DrawTextU(TextFormat("%s: %.0f%%", name, val * 100.0f), static_cast<int>(lx + 14), static_cast<int>(y + 14), 17, RAYWHITE);
             DrawStatBar(static_cast<int>(lx + 240), static_cast<int>(y + 18), static_cast<int>(lw - 430), 10, val, kGreenOk);
             if (DrawButton({lx + lw - 156, y + 7, 68, 32}, "-", kBtnBase, kBtnHover, 20)) val = std::max(0.0f, val - 0.1f);
             if (DrawButton({lx + lw - 78,  y + 7, 68, 32}, "+", kBtnBase, kBtnHover, 20)) val = std::min(1.0f, val + 0.1f);
@@ -639,17 +654,17 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
         volRow("Master Volume", cfg.masterVolume);
         volRow("Gunshots / SFX", cfg.sfxVolume);
         volRow("Ambient / Wind", cfg.ambientVolume);
-        DrawText(TextFormat("Network Broker: %s  |  Topic: %s", net.GetStatus().brokerUrl.c_str(), net.GetStatus().topicPrefix.c_str()),
+        lf::ui::DrawTextU(TextFormat("Network Broker: %s  |  Topic: %s", net.GetStatus().brokerUrl.c_str(), net.GetStatus().topicPrefix.c_str()),
                  static_cast<int>(lx), static_cast<int>(y + 20), 13, kMuted);
     } else if (settingsTab_ == 2) {
         // Controls
         DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
-        DrawText(TextFormat("Mouse Sensitivity: %.4f", cfg.mouseSensitivity), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("Mouse Sensitivity: %.4f", cfg.mouseSensitivity), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
         if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.mouseSensitivity = std::max(0.0005f, cfg.mouseSensitivity - 0.0005f);
         if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.mouseSensitivity = std::min(0.015f, cfg.mouseSensitivity + 0.0005f);
         y += 54;
         DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
-        DrawText(TextFormat("ADS Sensitivity Multiplier: %.2fx", cfg.adsSensitivity), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("ADS Sensitivity Multiplier: %.2fx", cfg.adsSensitivity), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
         if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.adsSensitivity = std::max(0.15f, cfg.adsSensitivity - 0.05f);
         if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.adsSensitivity = std::min(1.50f, cfg.adsSensitivity + 0.05f);
         y += 54;
@@ -660,7 +675,7 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
         if (DrawToggleRow({lx, y, lw, 40}, "Toggle ADS (Instead of Hold)", cfg.toggleAds)) cfg.toggleAds = !cfg.toggleAds;
         y += 48;
         DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
-        DrawText(TextFormat("Mobile Touch Controls Scale: %.1fx", cfg.touchScale), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("Mobile Touch Controls Scale: %.1fx", cfg.touchScale), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
         if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.touchScale = std::max(0.6f, cfg.touchScale - 0.1f);
         if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.touchScale = std::min(1.5f, cfg.touchScale + 0.1f);
     } else {
@@ -698,23 +713,23 @@ MenuAction MenuScreen::DrawStatsPage(const lf::core::PlayerProfile& profile, con
     DrawRectangle(px, py, panelW, panelH, kPanelBg);
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
-    DrawText("CAREER STATS & ACHIEVEMENTS", px + 26, py + 18, 22, kGold);
+    lf::ui::DrawTextU("CAREER STATS & ACHIEVEMENTS", px + 26, py + 18, 22, kGold);
     if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
 
     float kd = profile.totalDeaths > 0 ? static_cast<float>(profile.totalKills) / profile.totalDeaths : static_cast<float>(profile.totalKills);
     DrawRectangle(px + 26, py + 68, panelW - 52, 108, kCardBg);
-    DrawText(TextFormat("Kills: %d      Deaths: %d      K/D: %.2f", profile.totalKills, profile.totalDeaths, kd), px + 44, py + 84, 18, RAYWHITE);
-    DrawText(TextFormat("Total Score: %d      Best Streak: %d      Matches: %d", profile.totalScore, std::max(profile.bestStreak, weapons.GetBestStreak()), profile.matchesPlayed), px + 44, py + 114, 17, kCyan);
-    DrawText(TextFormat("Headshots: %d      Credits: $%d      Owned Weapons: %d/44", profile.totalHeadshots, profile.savedCredits, static_cast<int>(profile.ownedWeapons.size())), px + 44, py + 142, 16, kGreenOk);
+    lf::ui::DrawTextU(TextFormat("Kills: %d      Deaths: %d      K/D: %.2f", profile.totalKills, profile.totalDeaths, kd), px + 44, py + 84, 18, RAYWHITE);
+    lf::ui::DrawTextU(TextFormat("Total Score: %d      Best Streak: %d      Matches: %d", profile.totalScore, std::max(profile.bestStreak, weapons.GetBestStreak()), profile.matchesPlayed), px + 44, py + 114, 17, kCyan);
+    lf::ui::DrawTextU(TextFormat("Headshots: %d      Credits: $%d      Owned Weapons: %d/44", profile.totalHeadshots, profile.savedCredits, static_cast<int>(profile.ownedWeapons.size())), px + 44, py + 142, 16, kGreenOk);
 
     auto drawAch = [&](int x, int y, const char* label, bool unlocked) {
         Color c = unlocked ? kGreenOk : Color{110, 118, 120, 180};
         DrawRectangle(x, y, 360, 32, Color{22, 28, 30, 230});
         DrawRectangleLines(x, y, 360, 32, c);
-        DrawText(unlocked ? "[OK]" : "[  ]", x + 10, y + 8, 14, c);
-        DrawText(label, x + 56, y + 8, 14, unlocked ? RAYWHITE : kMuted);
+        lf::ui::DrawTextU(unlocked ? "[OK]" : "[  ]", x + 10, y + 8, 14, c);
+        lf::ui::DrawTextU(label, x + 56, y + 8, 14, unlocked ? RAYWHITE : kMuted);
     };
 
     int ay = py + 198;

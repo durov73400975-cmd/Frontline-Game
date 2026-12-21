@@ -1741,6 +1741,117 @@ void AddRealSupermarket(const char* label, float cx, float cz, float w, float d,
     }
 }
 
+
+namespace {
+void PlaceExtraMapDetails(lf::world::Terrain& self, std::vector<lf::world::WorldBox>& boxes, int seed) {
+    auto h = [&](int a, int b) -> float {
+        unsigned int n = static_cast<unsigned int>(a * 374761393u + b * 668265263u + seed * 1442695041u);
+        n = (n ^ (n >> 13u)) * 1274126177u;
+        return static_cast<float>((n ^ (n >> 16u)) & 0xFFFFu) / 65535.0f;
+    };
+
+    Color steel{96, 102, 108, 255};
+    Color rust{118, 78, 56, 255};
+    Color concrete{152, 150, 144, 255};
+    Color wood{112, 82, 54, 255};
+    Color brick{148, 86, 68, 255};
+    Color yellow{226, 194, 46, 255};
+    Color dark{52, 56, 60, 255};
+    Color bushG{52, 88, 44, 255};
+    Color bushD{116, 102, 68, 255};
+
+    // 1. Highway metal guardrails & kilometer posts along main E-W and N-S roads
+    for (int i = -8; i <= 8; ++i) {
+        if (std::abs(i) < 2) continue;
+        float gx = i * 48.0f;
+        for (int s = -1; s <= 1; s += 2) {
+            float gz = s * 9.8f;
+            if (self.IsInWater(gx, gz)) continue;
+            float y = self.GetHeightAt(gx, gz);
+            // W-beam guardrail + 2 posts
+            boxes.push_back({{gx, y + 0.62f, gz}, {9.0f, 0.24f, 0.14f}, steel, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+            boxes.push_back({{gx - 3.6f, y + 0.42f, gz}, {0.14f, 0.82f, 0.14f}, dark, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+            boxes.push_back({{gx + 3.6f, y + 0.42f, gz}, {0.14f, 0.82f, 0.14f}, dark, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+            // Reflector / km post every other segment
+            if (i % 2 == 0) {
+                boxes.push_back({{gx + 5.4f, y + 0.46f, gz}, {0.16f, 0.90f, 0.16f}, Color{226, 226, 222, 255}, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+                boxes.push_back({{gx + 5.4f, y + 0.82f, gz}, {0.18f, 0.18f, 0.18f}, (s > 0) ? Color{208, 48, 42, 255} : yellow, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+            }
+        }
+    }
+
+    // 2. Electrical transformer substations (трансформаторні будки)
+    float subCoords[4][2] = {{-168.0f, -72.0f}, {168.0f, 78.0f}, {-88.0f, 168.0f}, {92.0f, -172.0f}};
+    for (int i = 0; i < 4; ++i) {
+        float sx = subCoords[i][0] + (h(i, 11) - 0.5f) * 12.0f;
+        float sz = subCoords[i][1] + (h(i, 12) - 0.5f) * 12.0f;
+        if (self.IsRoadAt(sx, sz) || self.IsInWater(sx, sz)) continue;
+        float y = self.GetHeightAt(sx, sz);
+        boxes.push_back({{sx, y + 1.55f, sz}, {4.2f, 3.1f, 3.2f}, concrete, false, true, false, 320, 320, -1, true, false, 0, 1, false});
+        boxes.push_back({{sx, y + 3.22f, sz}, {4.5f, 0.28f, 3.5f}, rust, true, false, false, 999, 999, -1, false, true, 0, 1, false});
+        // Steel door + yellow warning triangle plate
+        boxes.push_back({{sx - 0.7f, y + 1.15f, sz + 1.64f}, {1.1f, 2.0f, 0.08f}, steel, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+        boxes.push_back({{sx + 0.9f, y + 1.6f, sz + 1.64f}, {0.42f, 0.42f, 0.08f}, yellow, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+        // Ceramic roof insulators
+        for (int ins = -1; ins <= 1; ++ins) {
+            boxes.push_back({{sx + ins * 0.9f, y + 3.62f, sz}, {0.18f, 0.55f, 0.18f}, Color{198, 204, 210, 255}, false, false, false, 999, 999, -1, false, true, 1, 2, false});
+        }
+    }
+
+    // 3. Outer radio/cell relay towers (вежі зв'язку)
+    float towCoords[2][2] = {{-320.0f, -240.0f}, {310.0f, 230.0f}};
+    for (int i = 0; i < 2; ++i) {
+        float tx = towCoords[i][0], tz = towCoords[i][1];
+        if (self.IsInWater(tx, tz)) continue;
+        float y = self.GetHeightAt(tx, tz);
+        boxes.push_back({{tx, y + 0.45f, tz}, {3.6f, 0.9f, 3.6f}, concrete, false, false, false, 999, 999, -1, false, true, 0, 0, false});
+        boxes.push_back({{tx, y + 17.5f, tz}, {0.85f, 34.0f, 0.85f}, rust, false, false, false, 999, 999, -1, false, true, 1, 0, false});
+        // Red & white painted tower bands
+        boxes.push_back({{tx, y + 25.0f, tz}, {0.98f, 3.2f, 0.98f}, Color{206, 46, 42, 255}, false, false, false, 999, 999, -1, false, true, 1, 0, false});
+        boxes.push_back({{tx, y + 30.0f, tz}, {0.98f, 3.2f, 0.98f}, Color{226, 226, 222, 255}, false, false, false, 999, 999, -1, false, true, 1, 0, false});
+        // Microwave dish drums
+        boxes.push_back({{tx + 0.9f, y + 28.0f, tz}, {0.95f, 0.95f, 0.35f}, Color{220, 224, 228, 255}, false, false, false, 999, 999, -1, false, true, 1, 1, false});
+    }
+
+    // 4. 64 scattered urban & roadside storytelling props (benches, bins, cable spools, brick pallets, drainage pipes, bushes, rocks)
+    for (int i = 0; i < 64; ++i) {
+        float px = (h(i, 21) - 0.5f) * 620.0f;
+        float pz = (h(i, 22) - 0.5f) * 520.0f;
+        if (self.IsRoadAt(px, pz) || self.IsInWater(px, pz)) continue;
+        float y = self.GetHeightAt(px, pz);
+        int kind = i % 6;
+        if (kind == 0) {
+            // Park bench + trash bin
+            boxes.push_back({{px, y + 0.36f, pz}, {1.85f, 0.14f, 0.52f}, wood, false, true, false, 50, 50, -1, false, true, 0, 2, false});
+            boxes.push_back({{px, y + 0.68f, pz - 0.22f}, {1.85f, 0.42f, 0.10f}, wood, false, true, false, 45, 45, -1, false, true, 0, 2, false});
+            boxes.push_back({{px + 1.3f, y + 0.38f, pz}, {0.38f, 0.72f, 0.38f}, Color{62, 82, 68, 255}, false, true, false, 40, 40, -1, false, true, 1, 2, false});
+        } else if (kind == 1) {
+            // Wooden cable spool
+            boxes.push_back({{px, y + 0.62f, pz}, {1.25f, 0.16f, 1.25f}, wood, false, true, false, 80, 80, -1, false, true, 1, 2, false});
+            boxes.push_back({{px, y + 0.12f, pz}, {1.25f, 0.16f, 1.25f}, wood, false, true, false, 80, 80, -1, false, true, 1, 2, false});
+            boxes.push_back({{px, y + 0.37f, pz}, {0.72f, 0.45f, 0.72f}, dark, false, true, false, 80, 80, -1, false, true, 1, 2, false});
+        } else if (kind == 2) {
+            // Brick pallet stack
+            boxes.push_back({{px, y + 0.10f, pz}, {1.35f, 0.16f, 1.05f}, wood, false, true, false, 70, 70, -1, false, true, 0, 2, false});
+            boxes.push_back({{px, y + 0.56f, pz}, {1.20f, 0.78f, 0.90f}, brick, false, true, false, 140, 140, -1, false, true, 0, 2, false});
+        } else if (kind == 3) {
+            // Concrete drainage pipes
+            boxes.push_back({{px, y + 0.46f, pz}, {0.92f, 0.92f, 2.2f}, concrete, false, true, false, 200, 200, -1, false, true, 1, 2, false});
+            boxes.push_back({{px + 1.05f, y + 0.46f, pz}, {0.92f, 0.92f, 2.2f}, concrete, false, true, false, 200, 200, -1, false, true, 1, 2, false});
+        } else if (kind == 4) {
+            // Low roadside bush cluster
+            Color bc = (i % 8 == 0) ? bushD : bushG;
+            boxes.push_back({{px, y + 0.38f, pz}, {1.4f, 0.76f, 1.4f}, bc, false, false, false, 25, 25, -1, false, true, 1, 2, true});
+            boxes.push_back({{px + 0.65f, y + 0.28f, pz + 0.45f}, {0.95f, 0.56f, 0.95f}, bc, false, false, false, 20, 20, -1, false, true, 1, 2, true});
+        } else {
+            // Fieldstone rock outcrop
+            boxes.push_back({{px, y + 0.34f, pz}, {1.35f, 0.68f, 1.05f}, Color{114, 112, 108, 255}, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+            boxes.push_back({{px - 0.72f, y + 0.20f, pz + 0.38f}, {0.72f, 0.40f, 0.64f}, Color{94, 92, 88, 255}, false, false, false, 999, 999, -1, false, true, 0, 2, false});
+        }
+    }
+}
+} // namespace
+
 void Place100BattlefieldDetails(lf::world::Terrain& self, std::vector<lf::world::WorldBox>& boxes, int seed) {
     const Color wood{118, 88, 56, 255};
     const Color crateGreen{74, 88, 58, 255};
@@ -2025,6 +2136,11 @@ void Terrain::BuildBakhmut() {
     AddRoadsideForest( 180.0f,   0.0f,  680.0f,   0.0f, 13.0f, 34, 902);
     AddRoadsideForest( -15.0f, 190.0f,  -15.0f, 680.0f, 13.0f, 32, 903);
     AddRoadsideForest( -15.0f,-190.0f,  -15.0f,-680.0f, 13.0f, 32, 904);
+    // 4x map expansion: extended outer highway forests (лісосмуги далеко за містом)
+    AddRoadsideForest(-1400.0f,  0.0f, -680.0f,   0.0f, 15.0f, 36, 1901);
+    AddRoadsideForest(  680.0f,  0.0f, 1400.0f,   0.0f, 15.0f, 36, 1902);
+    AddRoadsideForest(  -15.0f, 680.0f, -15.0f, 1350.0f, 15.0f, 34, 1903);
+    AddRoadsideForest(  -15.0f,-680.0f, -15.0f,-1350.0f, 15.0f, 34, 1904);
 
     // Anti-drone overhead net corridors ("павутини" над дорогами та в місті)
     AddRoadNetTunnel(-120.0f,   0.0f, 90.0f, 13.0f, true);
@@ -2061,6 +2177,7 @@ void Terrain::BuildBakhmut() {
     AddTree(92.0f, -42.0f, 1.15f, false, true);
     AddTree(-84.0f, -26.0f, 1.1f, false, true);
     Place100BattlefieldDetails(*this, boxes_, 101);
+    PlaceExtraMapDetails(*this, boxes_, 1101);
 }
 
 void Terrain::BuildMariupol() {
@@ -2183,6 +2300,10 @@ void Terrain::BuildMariupol() {
     AddRoadsideForest(-760.0f,   0.0f, -220.0f,   0.0f, 14.0f, 34, 911);
     AddRoadsideForest( 220.0f,   0.0f,  720.0f,   0.0f, 14.0f, 30, 912);
     AddRoadsideForest( -40.0f,-220.0f,  -40.0f,-680.0f, 14.0f, 30, 913);
+    // 4x map expansion: extended outer highway forests
+    AddRoadsideForest(-1450.0f,  0.0f, -760.0f,   0.0f, 16.0f, 34, 1911);
+    AddRoadsideForest(  720.0f,  0.0f, 1450.0f,   0.0f, 16.0f, 34, 1912);
+    AddRoadsideForest(  -40.0f,-680.0f, -40.0f,-1350.0f, 16.0f, 32, 1913);
 
     // Anti-drone overhead net corridors ("павутини")
     AddRoadNetTunnel(-220.0f,   0.0f, 100.0f, 16.0f, true);
@@ -2217,6 +2338,7 @@ void Terrain::BuildMariupol() {
     AddTree(84.0f, -22.0f, 1.2f, false, true);
     AddTree(-114.0f, 24.0f, 1.15f, false, true);
     Place100BattlefieldDetails(*this, boxes_, 202);
+    PlaceExtraMapDetails(*this, boxes_, 1202);
 }
 
 void Terrain::BuildAvdiivka() {
@@ -2379,6 +2501,7 @@ void Terrain::BuildAvdiivka() {
     AddTree(-58.0f, 34.0f, 1.15f, false, true);
     AddTree(28.0f, 18.0f, 1.1f, false, true);
     Place100BattlefieldDetails(*this, boxes_, 303);
+    PlaceExtraMapDetails(*this, boxes_, 1303);
 }
 
 Color Terrain::GetOuterGroundColor() const {
@@ -2391,7 +2514,7 @@ void Terrain::BuildGraphics() {
     if (hasGraphics_) return;
     int res = 128;
     Image img = GenImageColor(res, res, WHITE);
-    float worldSpan = halfSize_ * 0.75f; // 2400x2400m continuous centered heightmap
+    float worldSpan = halfSize_ * 0.75f; // 4800x4800m (4x area) continuous centered heightmap
     for (int z = 0; z < res; ++z) {
         for (int x = 0; x < res; ++x) {
             float wx = ((static_cast<float>(x) / (res - 1)) * 2.0f - 1.0f) * worldSpan;

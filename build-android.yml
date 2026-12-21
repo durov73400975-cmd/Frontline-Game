@@ -1,4 +1,4 @@
-name: Build Android (arm64-v8a)
+name: Build Android APK (arm64-v8a)
 
 on:
   push:
@@ -8,11 +8,17 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-android-so:
+  build-android-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
@@ -29,8 +35,59 @@ jobs:
             -DPLATFORM=Android \
             -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build Android native library
+      - name: Build Android native library (libmain.so)
         run: cmake --build build-android --parallel
+
+      - name: Package & sign APK (LiniaFronta-arm64.apk)
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR="$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)"
+          PLATFORM_JAR="$(ls "$SDK_ROOT/platforms/android-"*/android.jar | sort -V | tail -n 1)"
+          echo "Using build-tools: $BT_DIR"
+          echo "Using platform jar: $PLATFORM_JAR"
+
+          mkdir -p apk_stage/lib/arm64-v8a apk_stage/assets
+          cp build-android/libmain.so apk_stage/lib/arm64-v8a/libmain.so
+          if [ -d assets ]; then
+            cp -r assets/. apk_stage/assets/
+          fi
+
+          "$BT_DIR/aapt2" compile --dir android/res -o apk_res.zip
+          "$BT_DIR/aapt2" link \
+            -I "$PLATFORM_JAR" \
+            --manifest android/AndroidManifest.xml \
+            -A apk_stage/assets \
+            -o apk_unsigned.apk \
+            apk_res.zip
+
+          (cd apk_stage && zip -u ../apk_unsigned.apk lib/arm64-v8a/libmain.so)
+          "$BT_DIR/zipalign" -p -f 4 apk_unsigned.apk apk_aligned.apk
+
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=LiniaFronta,O=Android,C=UA"
+
+          "$BT_DIR/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --out LiniaFronta-arm64.apk \
+            apk_aligned.apk
+
+          "$BT_DIR/apksigner" verify LiniaFronta-arm64.apk
+          ls -lh LiniaFronta-arm64.apk
+
+      - name: Upload ready-to-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: linia-fronta-android-apk
+          path: LiniaFronta-arm64.apk
 
       - name: Upload Android .so artifact
         uses: actions/upload-artifact@v4

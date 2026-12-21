@@ -9,6 +9,7 @@
 #include "environment.hpp"
 #include "hud.hpp"
 #include "menu.hpp"
+#include "ui_font.hpp"
 #include "network.hpp"
 #include "player.hpp"
 #include "profile.hpp"
@@ -29,6 +30,7 @@ int main() {
 #endif
 
     SetExitKey(KEY_NULL);
+    lf::ui::InitUiFont();
     SetTargetFPS(cfg.targetFps);
 
     lf::core::AudioSystem audio;
@@ -371,6 +373,7 @@ int main() {
     audio.Shutdown();
     terrain.UnloadGraphics();
     lf::core::SaveConfig("config.json", cfg);
+    lf::ui::UnloadUiFont();
     CloseWindow();
     return 0;
 }
