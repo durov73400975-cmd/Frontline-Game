@@ -1,3 +1,4 @@
+#include "touch.hpp"
 #include "renderer.hpp"
 
 #include <algorithm>
@@ -695,13 +696,13 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
     // Smooth Corner Leaning / Peeking (hold Alt+A / , for left, Alt+D / . for right)
     float dt = std::min(0.05f, GetFrameTime());
     float targetLean = 0.0f;
-    bool altHeld = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
+    bool altHeld = lf::touch::KeyDown(KEY_LEFT_ALT) || lf::touch::KeyDown(KEY_RIGHT_ALT);
     if (!vehicles.IsInVehicle() && !vehicles.IsInDrone()) {
-        if ((altHeld && IsKeyDown(KEY_A)) || IsKeyDown(KEY_COMMA)) targetLean = -1.0f;
-        else if ((altHeld && IsKeyDown(KEY_D)) || IsKeyDown(KEY_PERIOD)) targetLean = 1.0f;
+        if ((altHeld && lf::touch::KeyDown(KEY_A)) || lf::touch::KeyDown(KEY_COMMA)) targetLean = -1.0f;
+        else if ((altHeld && lf::touch::KeyDown(KEY_D)) || lf::touch::KeyDown(KEY_PERIOD)) targetLean = 1.0f;
     }
     sLeanAmt += (targetLean - sLeanAmt) * std::clamp(dt * 11.0f, 0.0f, 1.0f);
-    if (IsKeyPressed(KEY_F8) && !weapons.IsReloading() && !player.IsAiming()) {
+    if (lf::touch::KeyPressed(KEY_F8) && !weapons.IsReloading() && !player.IsAiming()) {
         sInspectTimer = 2.6f;
     }
     if (sInspectTimer > 0.0f) {
@@ -741,10 +742,21 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
     Vector3 wind = env.GetWindVector();
     float maxDist = cfg.drawDistance / env.GetFogDensityMultiplier();
     maxDist = std::max(180.0f, maxDist);
+    // Стабільний FPS: якщо кадр не встигає, плавно зменшуємо дальність деталей
+    static float quality = 1.0f, avgFrame = 0.016f;
+    const float goal = 1.0f / static_cast<float>(cfg.targetFps > 0 ? cfg.targetFps : 60);
+    avgFrame += (GetFrameTime() - avgFrame) * 0.08f;
+    if (avgFrame > goal * 1.12f) quality -= 0.20f * GetFrameTime();
+    else if (avgFrame < goal * 1.03f) quality += 0.06f * GetFrameTime();
+    quality = std::clamp(quality, 0.45f, 1.0f);
+    maxDist *= 0.4f + 0.6f * quality;
     float maxDistSq = maxDist * maxDist;
     float lod2Dist = cfg.dynamicLod ? std::min(150.0f, maxDist * 0.28f) : 160.0f;
     float lod1Dist = cfg.dynamicLod ? std::min(380.0f, maxDist * 0.62f) : 420.0f;
+    lod1Dist *= quality;
+    lod2Dist *= quality;
     float foliageDist = lod1Dist * std::clamp(cfg.foliageDensity, 0.25f, 1.4f);
+    const Vector3 viewDir = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
 
     // Atmospheric Sun / Moon disc with soft scattering corona
     Vector3 sunPos = Vector3Add(cam.position, env.GetSunDirection());
@@ -861,6 +873,12 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
         if (box.lodTier == 2 && distSq > lod2Dist * lod2Dist) { culled++; continue; }
         if (box.lodTier == 1 && distSq > lod1Dist * lod1Dist) { culled++; continue; }
 
+        // Не малюємо те, що позаду камери або менше кількох пікселів
+        const float radius = 0.5f * (box.size.x + box.size.y + box.size.z);
+        if (Vector3DotProduct(Vector3Subtract(box.center, camPos), viewDir) < -radius) { culled++; continue; }
+        const float biggest = std::max({box.size.x, box.size.y, box.size.z});
+        if (biggest * biggest < distSq * 0.000016f) { culled++; continue; }
+
         rendered++;
         float dist = std::sqrt(distSq);
         float fogT = cfg.fogEnabled ? std::clamp((dist - maxDist * 0.24f) / (maxDist * 0.76f), 0.0f, 0.84f) : 0.0f;
@@ -893,10 +911,48 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
             continue;
         }
         DrawShadedBox(drawPos, box.size, c);
-        if (cfg.shadowsEnabled && !box.isRoof && box.structural && dist < 140.0f) {
+        // Деталі стін зблизька: цоколь, карниз і поясок між поверхами
+        if (box.structural && !box.isRoof && !box.decor && dist < 70.0f * quality &&
+            box.size.y > 2.2f && std::max(box.size.x, box.size.z) > 2.0f && std::min(box.size.x, box.size.z) < 1.2f) {
+            const float bottom = drawPos.y - box.size.y * 0.5f;
+            const float w = box.size.x + 0.14f, d = box.size.z + 0.14f;
+            DrawShadedBox({drawPos.x, bottom + 0.22f, drawPos.z}, {w, 0.44f, d}, ScaleLight(c, 0.62f));
+            DrawShadedBox({drawPos.x, bottom + box.size.y - 0.09f, drawPos.z}, {w, 0.18f, d}, ScaleLight(c, 1.18f));
+            for (float fy = 3.0f; fy < box.size.y - 1.0f; fy += 3.0f)
+                DrawShadedBox({drawPos.x, bottom + fy, drawPos.z}, {w, 0.10f, d}, ScaleLight(c, 0.82f));
+        }
+        // Контури ламають пакетну відмальовку, тому лише зовсім поруч
+        if (cfg.shadowsEnabled && !box.isRoof && box.structural && dist < 40.0f) {
             DrawCubeWires(drawPos, box.size.x + 0.02f, box.size.y + 0.02f, box.size.z + 0.02f, Color{34, 34, 32, 75});
         }
     }
+    // Трава, камінці та уламки навколо гравця (лише картинка, без колізій)
+    const float cell = 3.0f, reach = 45.0f * quality * std::clamp(cfg.foliageDensity, 0.25f, 1.2f);
+    const int cx = static_cast<int>(std::floor(camPos.x / cell)), cz = static_cast<int>(std::floor(camPos.z / cell));
+    const int steps = static_cast<int>(reach / cell);
+    for (int ix = -steps; ix <= steps; ++ix)
+        for (int iz = -steps; iz <= steps; ++iz) {
+            if (ix * ix + iz * iz > steps * steps) continue;
+            unsigned int n = static_cast<unsigned int>(cx + ix) * 73856093u ^ static_cast<unsigned int>(cz + iz) * 19349663u;
+            n ^= n >> 13;
+            if (n % 3u == 0u) continue;
+            const float x = (cx + ix) * cell + (n % 97u) / 97.0f * cell;
+            const float z = (cz + iz) * cell + ((n >> 8) % 89u) / 89.0f * cell;
+            if ((x - camPos.x) * viewDir.x + (z - camPos.z) * viewDir.z < -3.0f) continue;
+            if (terrain.IsRoadAt(x, z) || terrain.IsInWater(x, z)) continue;
+            const float y = terrain.GetHeightAt(x, z);
+            if ((n & 7u) < 5u) {
+                const Color grass = ScaleLight(Color{96, 112, 58, 255}, lightMul);
+                for (int blade = 0; blade < 3; ++blade) {
+                    const float h = 0.22f + ((n >> (blade * 3)) & 7u) * 0.04f;
+                    DrawShadedBox({x + blade * 0.13f, y + h * 0.5f, z + (blade % 2) * 0.12f}, {0.05f, h, 0.05f}, grass);
+                }
+            } else {
+                const float sz = 0.12f + ((n >> 5) & 7u) * 0.035f;
+                DrawShadedBox({x, y + sz * 0.3f, z}, {sz * 1.6f, sz * 0.7f, sz}, ScaleLight(Color{122, 112, 102, 255}, lightMul));
+            }
+        }
+
     lastRenderedBoxes_ = rendered;
     lastCulledBoxes_ = culled;
 
@@ -1172,7 +1228,7 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
 
     // Toggleable Tactical Flashlight Beam [U] for night/CQB sweeps
     static bool sFlashlightOn = false;
-    if (IsKeyPressed(KEY_U)) sFlashlightOn = !sFlashlightOn;
+    if (lf::touch::KeyPressed(KEY_U)) sFlashlightOn = !sFlashlightOn;
     if (sFlashlightOn && !vehicles.IsInDrone()) {
         Vector3 eyeP = player.GetEyePosition();
         Vector3 aimD = Vector3Normalize(player.GetAimDirection());

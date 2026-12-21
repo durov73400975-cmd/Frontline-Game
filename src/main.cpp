@@ -1,3 +1,4 @@
+#include "touch.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -23,6 +24,7 @@ int main() {
     auto profile = lf::core::LoadProfile("profile.json");
 
 #if defined(PLATFORM_ANDROID)
+    SetConfigFlags(FLAG_MSAA_4X_HINT);
     InitWindow(0, 0, "Linia Fronta");
 #else
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
@@ -158,14 +160,15 @@ int main() {
         elapsed += dt;
 
         audio.SetVolume(cfg.masterVolume);
+        lf::touch::Update(state == AppState::Playing);
         if (state == AppState::Playing) audio.PlayAmbient(env.GetWindStrength() * 0.45f);
 
-        if (state == AppState::Playing && IsKeyPressed(KEY_ESCAPE)) {
+        if (state == AppState::Playing && lf::touch::KeyPressed(KEY_ESCAPE)) {
             state = AppState::Paused;
             menu.SetPage(lf::ui::MenuPage::Main);
             player.SetCursorLocked(false);
             syncProfile();
-        } else if (state == AppState::Paused && IsKeyPressed(KEY_ESCAPE)) {
+        } else if (state == AppState::Paused && lf::touch::KeyPressed(KEY_ESCAPE)) {
             if (menu.GetPage() != lf::ui::MenuPage::Main) {
                 menu.SetPage(lf::ui::MenuPage::Main);
             } else {
@@ -175,70 +178,70 @@ int main() {
         }
 
         if (state == AppState::Playing) {
-            if (IsKeyPressed(KEY_B)) {
+            if (lf::touch::KeyPressed(KEY_B)) {
                 state = AppState::Paused;
                 menu.SetPage(lf::ui::MenuPage::Shop);
                 player.SetCursorLocked(false);
-            } else if (IsKeyPressed(KEY_I)) {
+            } else if (lf::touch::KeyPressed(KEY_I)) {
                 state = AppState::Paused;
                 menu.SetPage(lf::ui::MenuPage::Inventory);
                 player.SetCursorLocked(false);
-            } else if (IsKeyPressed(KEY_F1)) {
+            } else if (lf::touch::KeyPressed(KEY_F1)) {
                 bots.SetMode(lf::gameplay::GameMode::Train, terrain);
                 weapons.ResetTargetsAndAmmo(terrain);
                 vehicles.SpawnDefaults(terrain, cfg.faction);
                 player.Respawn(terrain);
-            } else if (IsKeyPressed(KEY_F2)) {
+            } else if (lf::touch::KeyPressed(KEY_F2)) {
                 bots.SetMode(lf::gameplay::GameMode::Skirmish8, terrain);
                 weapons.RefillAmmo();
                 vehicles.SpawnDefaults(terrain, cfg.faction);
                 player.Respawn(terrain);
-            } else if (IsKeyPressed(KEY_F3)) {
+            } else if (lf::touch::KeyPressed(KEY_F3)) {
                 bots.SetMode(lf::gameplay::GameMode::Capture12, terrain);
                 weapons.RefillAmmo();
                 vehicles.SpawnDefaults(terrain, cfg.faction);
                 player.Respawn(terrain);
-            } else if (IsKeyPressed(KEY_F4)) {
+            } else if (lf::touch::KeyPressed(KEY_F4)) {
                 bots.SetMode(lf::gameplay::GameMode::Survival, terrain);
                 weapons.RefillAmmo();
                 vehicles.SpawnDefaults(terrain, cfg.faction);
                 player.Respawn(terrain);
             }
 
-            if (IsKeyPressed(KEY_M)) cycleMap();
-            if (IsKeyPressed(KEY_F5)) env.CycleWeather();
-            if (IsKeyPressed(KEY_F6)) env.CycleTimeOfDay();
+            if (lf::touch::KeyPressed(KEY_M)) cycleMap();
+            if (lf::touch::KeyPressed(KEY_F5)) env.CycleWeather();
+            if (lf::touch::KeyPressed(KEY_F6)) env.CycleTimeOfDay();
             if (vehicles.IsInDrone()) {
                 audio.PlayDroneHum(vehicles.GetDrone().throttle);
-                if (IsKeyPressed(cfg.keys.droneCamera)) vehicles.CycleDroneCamera();
+                if (lf::touch::KeyPressed(cfg.keys.droneCamera)) vehicles.CycleDroneCamera();
             } else if (const auto* av = vehicles.GetActiveVehicle()) {
                 int engCls = av->isTracked ? 2 : ((av->isArmored || av->type == lf::gameplay::VehicleType::ShahedTruck) ? 1 : 0);
                 audio.PlayEngineLoop(av->rpm, engCls, 0.85f);
-                if (IsKeyPressed(KEY_H)) audio.PlayHorn();
-                if (IsKeyPressed(cfg.keys.vehCamera)) vehicles.CycleVehicleCamera();
-                if (IsKeyPressed(cfg.keys.vehLights)) vehicles.ToggleLights();
-                if (IsKeyPressed(cfg.keys.vehSignalLeft)) vehicles.ToggleTurnSignal(-1);
-                if (IsKeyPressed(cfg.keys.vehSignalRight)) vehicles.ToggleTurnSignal(1);
-                if (IsKeyPressed(cfg.keys.vehSeatNext)) vehicles.CycleSeat();
+                if (lf::touch::KeyPressed(KEY_H)) audio.PlayHorn();
+                if (lf::touch::KeyPressed(cfg.keys.vehCamera)) vehicles.CycleVehicleCamera();
+                if (lf::touch::KeyPressed(cfg.keys.vehLights)) vehicles.ToggleLights();
+                if (lf::touch::KeyPressed(cfg.keys.vehSignalLeft)) vehicles.ToggleTurnSignal(-1);
+                if (lf::touch::KeyPressed(cfg.keys.vehSignalRight)) vehicles.ToggleTurnSignal(1);
+                if (lf::touch::KeyPressed(cfg.keys.vehSeatNext)) vehicles.CycleSeat();
             }
-            if (IsKeyPressed(cfg.keys.vehEnterExit)) vehicles.ToggleVehicle(player, terrain);
-            if (IsKeyPressed(cfg.keys.droneToggle)) { vehicles.ApplyDroneModel(profile.selectedDrone); vehicles.ToggleDrone(player); }
+            if (lf::touch::KeyPressed(cfg.keys.vehEnterExit)) vehicles.ToggleVehicle(player, terrain);
+            if (lf::touch::KeyPressed(cfg.keys.droneToggle)) { vehicles.ApplyDroneModel(profile.selectedDrone); vehicles.ToggleDrone(player); }
 
             if (!player.IsDead() && !vehicles.IsInVehicle() && !vehicles.IsInDrone()) {
                 for (int i = 0; i < weapons.GetWeaponCount(); ++i) {
-                    if (IsKeyPressed(KEY_ONE + i)) weapons.SwitchTo(i);
+                    if (lf::touch::KeyPressed(KEY_ONE + i)) weapons.SwitchTo(i);
                 }
                 float wheel = GetMouseWheelMove();
                 if (wheel > 0.1f) weapons.CycleWeapon(-1);
                 else if (wheel < -0.1f) weapons.CycleWeapon(1);
 
-                if (IsKeyPressed(KEY_X)) weapons.CycleFireMode();
-                if (IsKeyPressed(KEY_LEFT_BRACKET)) weapons.AdjustZero(-1);
-                if (IsKeyPressed(KEY_RIGHT_BRACKET)) weapons.AdjustZero(1);
-                if (IsKeyPressed(KEY_N) && player.BuyMedicalSupplies()) {
+                if (lf::touch::KeyPressed(KEY_X)) weapons.CycleFireMode();
+                if (lf::touch::KeyPressed(KEY_LEFT_BRACKET)) weapons.AdjustZero(-1);
+                if (lf::touch::KeyPressed(KEY_RIGHT_BRACKET)) weapons.AdjustZero(1);
+                if (lf::touch::KeyPressed(KEY_N) && player.BuyMedicalSupplies()) {
                     audio.PlayReload();
                 }
-                if (IsKeyPressed(KEY_T) && bots.GetMode() == lf::gameplay::GameMode::Train) {
+                if (lf::touch::KeyPressed(KEY_T) && bots.GetMode() == lf::gameplay::GameMode::Train) {
                     weapons.ResetTargetsAndAmmo(terrain);
                 }
             }
@@ -249,7 +252,7 @@ int main() {
             float effSens = player.IsAiming() ? cfg.mouseSensitivity * cfg.adsSensitivity : cfg.mouseSensitivity;
             if (!vehicles.IsInVehicle() && !vehicles.IsInDrone()) {
                 player.Update(dt, terrain, effSens);
-            } else if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_L)) {
+            } else if (lf::touch::KeyPressed(KEY_TAB) || lf::touch::KeyPressed(KEY_L)) {
                 player.Update(0.0f, terrain, effSens);
             }
 
@@ -277,7 +280,7 @@ int main() {
             }
 
             bool allowGun = !player.IsDead() && !player.IsTreating() && !vehicles.IsInVehicle() && !vehicles.IsInDrone() &&
-                            (player.IsCursorLocked() || IsKeyDown(KEY_F));
+                            (player.IsCursorLocked() || lf::touch::KeyDown(KEY_F));
 #if defined(PLATFORM_ANDROID)
             allowGun = !player.IsDead() && !player.IsTreating() && !vehicles.IsInVehicle() && !vehicles.IsInDrone();
 #endif
@@ -288,12 +291,12 @@ int main() {
                 dt, terrain, bots, player,
                 player.GetEyePosition(),
                 player.GetAimDirection(),
-                IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsKeyDown(KEY_F),
-                IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_F),
+                lf::touch::MouseDown(MOUSE_BUTTON_LEFT) || lf::touch::KeyDown(KEY_F),
+                lf::touch::MousePressed(MOUSE_BUTTON_LEFT) || lf::touch::KeyPressed(KEY_F),
                 player.IsAiming(),
                 player.GetStance() == lf::gameplay::Stance::Crouching,
                 player.GetStance() == lf::gameplay::Stance::Prone,
-                IsKeyPressed(KEY_R) && !player.IsDead(),
+                lf::touch::KeyPressed(KEY_R) && !player.IsDead(),
                 allowGun, recoilPitch, recoilYaw);
 
             if (weapons.ConsumeShotEvent()) {
@@ -358,7 +361,7 @@ int main() {
             renderer.DrawWorld(terrain, env, player, weapons, bots, vehicles, cfg, elapsed);
             lf::ui::DrawHud(terrain, player, weapons, bots, vehicles, cfg,
                             renderer.GetLastRenderedBoxes(), renderer.GetLastCulledBoxes(),
-                            IsKeyDown(KEY_P));
+                            lf::touch::KeyDown(KEY_P));
 
             if (state == AppState::Paused) {
                 auto act = menu.Draw(true, cfg, profile, player, weapons, terrain, bots, net);
@@ -366,6 +369,7 @@ int main() {
             }
         }
 
+        if (state == AppState::Playing) lf::touch::Draw();
         EndDrawing();
     }
 

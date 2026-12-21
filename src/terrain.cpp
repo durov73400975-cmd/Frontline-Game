@@ -1,3 +1,4 @@
+#include "overlap.hpp"
 #include "terrain.hpp"
 
 #include <algorithm>
@@ -273,6 +274,7 @@ Color Terrain::SampleTerrainColor(float x, float z, float h) const {
 
 void Terrain::GenerateLayout() {
     boxes_.clear();
+    lf::world::overlap::g_ranges.clear();
     lakes_.clear();
     rivers_.clear();
     landmarks_.clear();
@@ -286,6 +288,17 @@ void Terrain::GenerateLayout() {
     else if (mapId_ == "mariupol") BuildMariupol();
     else BuildAvdiivka();
 
+    lf::world::overlap::Resolve(boxes_,
+        [this](float x, float z) { return IsRoadAt(x, z); },
+        [this](float x, float z) { return IsInWater(x, z); },
+        [this](const lf::world::overlap::Range& r, float dx, float dz) {
+            const Vector3 c = boxes_[r.begin].center;
+            const float dy = GetHeightAt(c.x + dx, c.z + dz) - GetHeightAt(c.x, c.z);
+            for (auto i = r.begin; i < r.end; ++i) {
+                boxes_[i].center.x += dx; boxes_[i].center.y += dy; boxes_[i].center.z += dz;
+            }
+        });
+
     // Pre-existing historical shell craters across the battlefield
     for (int i = 0; i < 24; ++i) {
         float cx = (Hash2D(i, 31, 88) - 0.5f) * 320.0f;
@@ -298,6 +311,7 @@ void Terrain::GenerateLayout() {
 
 void Terrain::AddBuilding(float cx, float cz, float w, float d, int floors, bool damaged,
                           Color wallCol, Color trimCol, Color roofCol, int& groupCounter, int seed, bool photoRef) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     int gid = groupCounter++;
     float baseY = GetHeightAt(cx, cz);
     float floorH = 3.2f;
@@ -412,6 +426,7 @@ void Terrain::AddBuilding(float cx, float cz, float w, float d, int floors, bool
 }
 
 void Terrain::AddIndustrialHall(float cx, float cz, float w, float d, float h, bool damaged, Color col, int& groupCounter, bool photoRef) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     int gid = groupCounter++;
     float baseY = GetHeightAt(cx, cz);
     Color trim{58, 62, 66, 255};
@@ -490,6 +505,7 @@ void Terrain::AddIndustrialHall(float cx, float cz, float w, float d, float h, b
 }
 
 void Terrain::AddSmokestack(float x, float z, float radius, float height, Color col) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     float y = GetHeightAt(x, z);
     boxes_.push_back({{x, y + height * 0.5f, z}, {radius * 2.0f, height, radius * 2.0f}, col, false, false, false, 9999, 9999, -1, false, false, 1, 0, false});
     // Red/white aviation warning stripes near top
@@ -498,6 +514,7 @@ void Terrain::AddSmokestack(float x, float z, float radius, float height, Color 
 }
 
 void Terrain::AddCoolingTower(float x, float z, float radius, float height) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     float y = GetHeightAt(x, z);
     Color conc{138, 136, 132, 255};
     Color darkConc{106, 104, 100, 255};
@@ -506,6 +523,7 @@ void Terrain::AddCoolingTower(float x, float z, float radius, float height) {
 }
 
 void Terrain::AddBridge(float cx, float cz, float w, float d, bool alongX) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Fixed);
     float y = waterLevel_ + 2.4f;
     Color deck{86, 88, 90, 255};
     Color rail{112, 114, 118, 255};
@@ -520,6 +538,7 @@ void Terrain::AddBridge(float cx, float cz, float w, float d, bool alongX) {
 }
 
 void Terrain::AddTree(float x, float z, float scale, bool autumnal, bool burnt) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     Color trunk = burnt ? Color{42, 38, 36, 255} : Color{78, 56, 38, 255};
     float th = 5.2f * scale;
@@ -568,6 +587,7 @@ void Terrain::AddTree(float x, float z, float scale, bool autumnal, bool burnt) 
 }
 
 void Terrain::AddGrassCluster(float x, float z, float scale) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     Color g1{62, 96, 46, 255};
     Color g2{82, 118, 56, 255};
@@ -579,6 +599,7 @@ void Terrain::AddGrassCluster(float x, float z, float scale) {
 }
 
 void Terrain::AddRubblePile(float x, float z, float radius, int count, int seed) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float baseY = GetHeightAt(x, z);
     for (int i = 0; i < count; ++i) {
         float ox = (Hash2D(seed + i, i, 3) - 0.5f) * radius * 2.0f;
@@ -590,6 +611,7 @@ void Terrain::AddRubblePile(float x, float z, float radius, int count, int seed)
 }
 
 void Terrain::AddBarricade(float x, float z, float yaw, bool concrete) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::RoadProp);
     float y = GetHeightAt(x, z);
     Color c = concrete ? Color{134, 134, 130, 255} : Color{148, 132, 98, 255};
     bool horiz = std::fabs(std::cos(yaw)) > 0.7f;
@@ -609,12 +631,14 @@ void Terrain::AddTrenchLine(float x1, float z1, float x2, float z2) {
 }
 
 void Terrain::AddStreetLamp(float x, float z) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     boxes_.push_back({{x, y + 3.0f, z}, {0.18f, 6.0f, 0.18f}, Color{54, 58, 62, 255}, false, false, false, 120, 120, -1, false, true, 1, 2, false});
     boxes_.push_back({{x + 0.45f, y + 5.95f, z}, {0.95f, 0.18f, 0.25f}, Color{225, 220, 190, 255}, false, false, false, 50, 50, -1, false, true, 0, 2, false});
 }
 
 void Terrain::AddWreckedCar(float x, float z, bool alongX) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::RoadProp);
     float y = GetHeightAt(x, z);
     Color burnt{52, 48, 46, 255};
     Vector3 body = alongX ? Vector3{4.0f, 0.95f, 1.9f} : Vector3{1.9f, 0.95f, 4.0f};
@@ -624,6 +648,7 @@ void Terrain::AddWreckedCar(float x, float z, bool alongX) {
 }
 
 void Terrain::AddContainer(float x, float z, float w, float h, float d, Color col) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     boxes_.push_back({{x, y + h * 0.5f, z}, {w, h, d}, col, false, false, false, 600, 600, -1, false, false, 0, 1, false});
 }
@@ -633,6 +658,7 @@ void Terrain::AddContainer(float x, float z, float w, float h, float d, Color co
 // recessed dark window grids, protruding concrete balconies, entrance canopies, parapet & elevator penthouse.
 void Terrain::AddKhrushchyovka(float cx, float cz, float w, float d, int floors, bool damaged,
                                Color wallCol, int& groupCounter, int seed) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     Color trim{112, 110, 106, 255};
     Color roof{76, 74, 72, 255};
     AddBuilding(cx, cz, w, d, floors, damaged, wallCol, trim, roof, groupCounter, seed, false);
@@ -731,6 +757,7 @@ void Terrain::AddKhrushchyovka(float cx, float cz, float w, float d, int floors,
 // Photo-referenced Mariupol Drama Theater (1956-1960, pale cream limestone,
 // 4 tall square portico columns, 3 tall dark arched windows, stepped triangular pediment with frieze).
 void Terrain::AddMariupolDramaTheater(float cx, float cz, int& groupCounter) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     int gid = groupCounter++;
     float baseY = GetHeightAt(cx, cz);
     Color limestone{207, 203, 194, 255};
@@ -778,6 +805,7 @@ void Terrain::AddMariupolDramaTheater(float cx, float cz, int& groupCounter) {
 
 // Photo-referenced Azovstal blast furnace silhouette (steel truss hoist, cylindrical furnace, rust-brown overhead gas ducts).
 void Terrain::AddAzovstalBlastFurnace(float cx, float cz) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     float baseY = GetHeightAt(cx, cz);
     Color steelDark{56, 58, 62, 255};
     Color rustBrown{116, 76, 56, 255};
@@ -798,6 +826,7 @@ void Terrain::AddAzovstalBlastFurnace(float cx, float cz) {
 // Photo-referenced Avdiivka Coke Plant (AKHZ) coke oven battery:
 // dark corrugated steel facade, vertical buckstays, side concrete quench tower, overhead pipe/walkway gallery.
 void Terrain::AddAvdiivkaCokeBattery(float cx, float cz, float length, int& groupCounter) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     int gid = groupCounter++;
     float baseY = GetHeightAt(cx, cz);
     Color darkSteel{52, 54, 58, 255};
@@ -824,6 +853,7 @@ void Terrain::AddAvdiivkaCokeBattery(float cx, float cz, float length, int& grou
 
 
 void Terrain::AddBusStop(float x, float z, bool alongX) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     Color metal{66, 78, 86, 255}, bench{108, 78, 52, 255}, glass{120, 148, 162, 160};
     float w = alongX ? 4.8f : 2.1f;
@@ -834,12 +864,14 @@ void Terrain::AddBusStop(float x, float z, bool alongX) {
 }
 
 void Terrain::AddDumpster(float x, float z, Color col) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     boxes_.push_back({{x, y + 0.72f, z}, {1.65f, 1.44f, 1.15f}, col, false, false, false, 140, 140, -1, false, false, 0, 2, false, true});
     boxes_.push_back({{x, y + 1.48f, z}, {1.72f, 0.14f, 1.22f}, Color{44, 48, 50, 255}, false, false, false, 80, 80, -1, false, true, 0, 2, false, true});
 }
 
 void Terrain::AddUtilityPole(float x, float z) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     Color conc{118, 116, 112, 255};
     boxes_.push_back({{x, y + 4.8f, z}, {0.32f, 9.6f, 0.32f}, conc, false, false, false, 280, 280, -1, false, false, 1, 1, false, true});
@@ -847,18 +879,21 @@ void Terrain::AddUtilityPole(float x, float z) {
 }
 
 void Terrain::AddBrokenFence(float x, float z, float len, bool alongX) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     Color conc{134, 132, 126, 255};
     boxes_.push_back({{x, y + 0.95f, z}, {alongX ? len : 0.26f, 1.9f, alongX ? 0.26f : len}, conc, false, true, false, 160, 160, -1, false, false, 0, 1, false, true});
 }
 
 void Terrain::AddFallenTree(float x, float z, float yaw) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     bool alongX = std::fabs(std::cos(yaw)) > 0.7f;
     boxes_.push_back({{x, y + 0.32f, z}, {alongX ? 5.6f : 0.52f, 0.52f, alongX ? 0.52f : 5.6f}, Color{78, 56, 40, 255}, false, false, false, 150, 150, -1, false, false, 0, 2, true, true});
 }
 
 void Terrain::AddGasStation(float cx, float cz, int& groupCounter) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     int gid = groupCounter++;
     float y = GetHeightAt(cx, cz);
     Color canopy{186, 184, 178, 255}, stripe{184, 54, 42, 255}, kiosk{142, 146, 148, 255};
@@ -879,12 +914,14 @@ void Terrain::AddGasStation(float cx, float cz, int& groupCounter) {
 }
 
 void Terrain::AddRoadSign(float x, float z, Color col) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Prop);
     float y = GetHeightAt(x, z);
     boxes_.push_back({{x, y + 1.45f, z}, {0.10f, 2.9f, 0.10f}, Color{96, 98, 102, 255}, false, false, false, 50, 50, -1, false, true, 1, 2, false, true});
     boxes_.push_back({{x, y + 2.85f, z}, {0.72f, 0.72f, 0.10f}, col, false, false, false, 30, 30, -1, false, true, 0, 2, false, true});
 }
 
 void Terrain::AddRoadNetTunnel(float x, float z, float length, float width, bool alongX) {
+    lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Fixed);
     float seg = 10.0f;
     int steps = std::max(2, static_cast<int>(length / seg));
     Color poleCol{92, 82, 68, 255};
@@ -1129,6 +1166,7 @@ namespace {
 void AddSpeciesTree(int species, float x, float z, float scale, bool autumnal,
                     std::vector<lf::world::WorldBox>& boxes,
                     const lf::world::Terrain& self) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::Prop);
     float y = self.GetHeightAt(x, z);
     if (species == 0) { // Pine (сосна)
         Color bark{98, 66, 46, 255};
@@ -1216,6 +1254,7 @@ namespace {
 void AddBushCluster(float cx, float cz, float scale, bool dry,
                     std::vector<lf::world::WorldBox>& boxes,
                     const lf::world::Terrain& self) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::Prop);
     float y = self.GetHeightAt(cx, cz);
     Color b1 = dry ? Color{118, 102, 68, 255} : Color{48, 84, 42, 255};
     Color b2 = dry ? Color{134, 114, 72, 255} : Color{62, 104, 48, 255};
@@ -1229,6 +1268,7 @@ void AddBushCluster(float cx, float cz, float scale, bool dry,
 void AddFlowerBed(float cx, float cz, int seed,
                   std::vector<lf::world::WorldBox>& boxes,
                   const lf::world::Terrain& self) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::Prop);
     float y = self.GetHeightAt(cx, cz);
     Color curb{178, 176, 168, 255};
     Color soil{66, 52, 42, 255};
@@ -1254,6 +1294,7 @@ void AddFlowerBed(float cx, float cz, int seed,
 void AddRockCluster(float cx, float cz, float scale, int seed,
                     std::vector<lf::world::WorldBox>& boxes,
                     const lf::world::Terrain& self) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::Prop);
     float y = self.GetHeightAt(cx, cz);
     Color r1{118, 116, 112, 255};
     Color r2{96, 94, 90, 255};
@@ -1357,6 +1398,7 @@ void AddPublicInstitution(const char* label, int kind, float cx, float cz,
                           std::vector<lf::world::WorldBox>& boxes,
                           std::vector<lf::world::LandmarkMarker>& landmarks,
                           const lf::world::Terrain& self, int& gid) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::Building);
     float y = self.GetHeightAt(cx, cz);
     int g = gid++;
     bool isTall = (kind == 0 || kind == 3);
@@ -1514,6 +1556,7 @@ void AddFieldMedpoint(const char* label, float cx, float cz,
                       std::vector<lf::world::WorldBox>& boxes,
                       std::vector<lf::world::LandmarkMarker>& landmarks,
                       const lf::world::Terrain& self, int& gid) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::Building);
     float y = self.GetHeightAt(cx, cz);
     int g = gid++;
     landmarks.push_back({label, {cx, y + 4.8f, cz}, false});
@@ -1546,6 +1589,7 @@ void AddFieldMedpoint(const char* label, float cx, float cz,
 void AddRoadCheckpoint(float cx, float cz,
                        std::vector<lf::world::WorldBox>& boxes,
                        const lf::world::Terrain& self, int& gid) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::RoadProp);
     float y = self.GetHeightAt(cx, cz);
     int g = gid++;
     Color booth{116, 122, 114, 255};
@@ -1602,6 +1646,7 @@ void AddBrandedGasStation(const char* label, char brandLetter, float cx, float c
                           std::vector<lf::world::WorldBox>& boxes,
                           std::vector<lf::world::LandmarkMarker>& landmarks,
                           lf::world::Terrain& self, int& gid) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::Building);
     float baseY = self.GetHeightAt(cx, cz);
     int g = gid++;
     landmarks.push_back({label, {cx, baseY + 8.5f, cz}, true});
@@ -1702,6 +1747,7 @@ void AddRealSupermarket(const char* label, float cx, float cz, float w, float d,
                         std::vector<lf::world::WorldBox>& boxes,
                         std::vector<lf::world::LandmarkMarker>& landmarks,
                         const lf::world::Terrain& self, int& gid) {
+    lf::world::overlap::Scope objScope(boxes, lf::world::overlap::Building);
     float baseY = self.GetHeightAt(cx, cz);
     float h = 5.4f;
     int g = gid++;

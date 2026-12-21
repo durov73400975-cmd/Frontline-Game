@@ -1,3 +1,4 @@
+#include "touch.hpp"
 #include "vehicles.hpp"
 
 #include <algorithm>
@@ -380,11 +381,11 @@ void VehicleSystem::Update(float dt,
             bool handbrake = false;
 
             if (canDrive) {
-                if (IsKeyDown(KEY_W)) throttle += 1.0f;
-                if (IsKeyDown(KEY_S)) throttle -= 1.0f;
-                if (IsKeyDown(KEY_D)) steerInput += 1.0f;
-                if (IsKeyDown(KEY_A)) steerInput -= 1.0f;
-                handbrake = IsKeyDown(cfg.keys.vehBrake);
+                if (lf::touch::KeyDown(KEY_W)) throttle += 1.0f;
+                if (lf::touch::KeyDown(KEY_S)) throttle -= 1.0f;
+                if (lf::touch::KeyDown(KEY_D)) steerInput += 1.0f;
+                if (lf::touch::KeyDown(KEY_A)) steerInput -= 1.0f;
+                handbrake = lf::touch::KeyDown(cfg.keys.vehBrake);
             }
 
             v.surface = DetectSurface(terrain, env, v.pos);
@@ -515,7 +516,7 @@ void VehicleSystem::Update(float dt,
 
             // Turret firing (driver or gunner seat)
             if (v.hasTurret && v.fireCooldown <= 0.0f && (activeSeatIdx_ == 0 || activeSeatIdx_ == 1) &&
-                (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsKeyDown(KEY_F))) {
+                (lf::touch::MouseDown(MOUSE_BUTTON_LEFT) || lf::touch::KeyDown(KEY_F))) {
                 FireBtrTurret(v, terrain, bots, player);
             }
 
@@ -575,10 +576,10 @@ void VehicleSystem::Update(float dt,
                 drone_.pitch -= md.y * mouseSensitivity * 1.1f * sens;
             }
 #else
-            if (GetTouchPointCount() > 0) {
-                Vector2 drag = GetGestureDragVector();
-                drone_.yaw += drag.x * 0.018f * sens;
-                drone_.pitch -= drag.y * 0.018f * sens;
+            {
+                Vector2 drag = lf::touch::Look();
+                drone_.yaw += drag.x * 3.5f * sens;
+                drone_.pitch -= drag.y * 3.5f * sens;
             }
 #endif
             drone_.pitch = std::clamp(drone_.pitch, -1.35f, 0.90f);
@@ -589,8 +590,8 @@ void VehicleSystem::Update(float dt,
                 if (std::fabs(mw) > 0.05f) {
                     drone_.zoomFov = std::clamp(drone_.zoomFov - mw * 8.0f, 18.0f, 78.0f);
                 }
-                if (IsKeyDown(KEY_Q)) drone_.zoomFov = std::clamp(drone_.zoomFov + 36.0f * dt, 18.0f, 78.0f);
-                if (IsKeyDown(KEY_Z)) drone_.zoomFov = std::clamp(drone_.zoomFov - 36.0f * dt, 18.0f, 78.0f);
+                if (lf::touch::KeyDown(KEY_Q)) drone_.zoomFov = std::clamp(drone_.zoomFov + 36.0f * dt, 18.0f, 78.0f);
+                if (lf::touch::KeyDown(KEY_Z)) drone_.zoomFov = std::clamp(drone_.zoomFov - 36.0f * dt, 18.0f, 78.0f);
             } else {
                 drone_.zoomFov += (82.0f - drone_.zoomFov) * std::min(1.0f, dt * 6.0f);
             }
@@ -599,14 +600,14 @@ void VehicleSystem::Update(float dt,
             Vector3 rightFlat = {std::cos(drone_.yaw), 0.0f, std::sin(drone_.yaw)};
 
             Vector3 accelInput{0.0f, 0.0f, 0.0f};
-            if (IsKeyDown(KEY_W)) accelInput = Vector3Add(accelInput, fwdFlat);
-            if (IsKeyDown(KEY_S)) accelInput = Vector3Subtract(accelInput, fwdFlat);
-            if (IsKeyDown(KEY_D)) accelInput = Vector3Add(accelInput, rightFlat);
-            if (IsKeyDown(KEY_A)) accelInput = Vector3Subtract(accelInput, rightFlat);
-            if (IsKeyDown(cfg.keys.droneUp))   accelInput.y += 0.95f;
-            if (IsKeyDown(cfg.keys.droneDown)) accelInput.y -= 0.95f;
+            if (lf::touch::KeyDown(KEY_W)) accelInput = Vector3Add(accelInput, fwdFlat);
+            if (lf::touch::KeyDown(KEY_S)) accelInput = Vector3Subtract(accelInput, fwdFlat);
+            if (lf::touch::KeyDown(KEY_D)) accelInput = Vector3Add(accelInput, rightFlat);
+            if (lf::touch::KeyDown(KEY_A)) accelInput = Vector3Subtract(accelInput, rightFlat);
+            if (lf::touch::KeyDown(cfg.keys.droneUp))   accelInput.y += 0.95f;
+            if (lf::touch::KeyDown(cfg.keys.droneDown)) accelInput.y -= 0.95f;
 
-            float boost = IsKeyDown(KEY_LEFT_SHIFT) ? 1.45f : 1.0f;
+            float boost = lf::touch::KeyDown(KEY_LEFT_SHIFT) ? 1.45f : 1.0f;
             Vector3 desiredVel = Vector3Scale(accelInput, drone_.maxSpeed * boost);
             // Gentle wind drift
             Vector3 wind = env.GetWindVector();
@@ -652,7 +653,7 @@ void VehicleSystem::Update(float dt,
             drone_.interference = std::clamp((65.0f - drone_.rssi) / 65.0f, 0.0f, 1.0f);
 
             // Recon waypoint ping (Left Click or F)
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_F)) {
+            if (lf::touch::MousePressed(MOUSE_BUTTON_LEFT) || lf::touch::KeyPressed(KEY_F)) {
                 PingReconMarker(terrain);
             }
             if (drone_.lastMarker.active) {

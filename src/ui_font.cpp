@@ -38,10 +38,15 @@ void InitUiFont() {
     };
 
     for (const char* path : candidates) {
+#if !defined(__ANDROID__)
+        // On Android FileExists() cannot see files packed inside the APK,
+        // so there we try to load directly (LoadFontEx reads APK assets).
         if (!FileExists(path)) continue;
-        Font f = LoadFontEx(path, 36, cps.data(), static_cast<int>(cps.size()));
+#endif
+        Font f = LoadFontEx(path, 96, cps.data(), static_cast<int>(cps.size()));
         if (f.texture.id != 0 && f.glyphCount > 120) {
-            SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+            GenTextureMipmaps(&f.texture);
+            SetTextureFilter(f.texture, TEXTURE_FILTER_TRILINEAR);
             g_uiFont = f;
             g_hasUiFont = true;
             break;

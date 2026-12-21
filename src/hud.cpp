@@ -1,3 +1,4 @@
+#include "touch.hpp"
 #include "ui_font.hpp"
 #include "hud.hpp"
 
@@ -470,9 +471,9 @@ void DrawHud(const lf::world::Terrain& terrain,
 
     // Corner Lean posture indicator (Alt+A/D or ,/.)
     {
-        bool altH = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
-        bool leanL = !vehicles.IsInVehicle() && !vehicles.IsInDrone() && ((altH && IsKeyDown(KEY_A)) || IsKeyDown(KEY_COMMA));
-        bool leanR = !vehicles.IsInVehicle() && !vehicles.IsInDrone() && ((altH && IsKeyDown(KEY_D)) || IsKeyDown(KEY_PERIOD));
+        bool altH = lf::touch::KeyDown(KEY_LEFT_ALT) || lf::touch::KeyDown(KEY_RIGHT_ALT);
+        bool leanL = !vehicles.IsInVehicle() && !vehicles.IsInDrone() && ((altH && lf::touch::KeyDown(KEY_A)) || lf::touch::KeyDown(KEY_COMMA));
+        bool leanR = !vehicles.IsInVehicle() && !vehicles.IsInDrone() && ((altH && lf::touch::KeyDown(KEY_D)) || lf::touch::KeyDown(KEY_PERIOD));
         if (leanL || leanR) {
             const char* lTxt = leanL ? "< PEEK LEFT" : "PEEK RIGHT >";
             int lw = lf::ui::MeasureTextU(lTxt, 12);
@@ -652,11 +653,11 @@ void DrawHud(const lf::world::Terrain& terrain,
     static bool sThermalOn = false;
     static bool sRangefinderOn = false;
     static bool sHelpOpen = false;
-    if (IsKeyPressed(KEY_K) || (IsKeyPressed(KEY_TAB) && !showScoreboard)) sFullMapOpen = !sFullMapOpen;
-    if (IsKeyPressed(KEY_V)) { sNvgOn = !sNvgOn; if (sNvgOn) sThermalOn = false; }
-    if (IsKeyPressed(KEY_Y)) { sThermalOn = !sThermalOn; if (sThermalOn) sNvgOn = false; }
-    if (IsKeyPressed(KEY_Q)) sRangefinderOn = !sRangefinderOn;
-    if (IsKeyPressed(KEY_O)) sHelpOpen = !sHelpOpen;
+    if (lf::touch::KeyPressed(KEY_K) || (lf::touch::KeyPressed(KEY_TAB) && !showScoreboard)) sFullMapOpen = !sFullMapOpen;
+    if (lf::touch::KeyPressed(KEY_V)) { sNvgOn = !sNvgOn; if (sNvgOn) sThermalOn = false; }
+    if (lf::touch::KeyPressed(KEY_Y)) { sThermalOn = !sThermalOn; if (sThermalOn) sNvgOn = false; }
+    if (lf::touch::KeyPressed(KEY_Q)) sRangefinderOn = !sRangefinderOn;
+    if (lf::touch::KeyPressed(KEY_O)) sHelpOpen = !sHelpOpen;
 
     // FLIR Thermal Vision Mode [Y] (white-hot slate filter + temp scale bar)
     if (sThermalOn && !sFullMapOpen) {
@@ -1016,7 +1017,7 @@ void DrawHud(const lf::world::Terrain& terrain,
 
     // Customizable Android touch controls overlay
 #if defined(PLATFORM_ANDROID)
-    const bool drawTouch = true;
+    const bool drawTouch = false;  // малює lf::touch
 #else
     const bool drawTouch = cfg.touchEditMode;
 #endif

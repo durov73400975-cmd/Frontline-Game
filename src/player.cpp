@@ -1,3 +1,4 @@
+#include "touch.hpp"
 #include "player.hpp"
 
 #include <algorithm>
@@ -134,12 +135,12 @@ bool Player::SpendCredits(int amount) {
 void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivity) {
     dt = std::min(dt, 0.05f);
 
-    if (IsKeyPressed(KEY_R) && IsDead()) {
+    if (lf::touch::KeyPressed(KEY_R) && IsDead()) {
         Respawn(terrain);
     }
 
 #if !defined(PLATFORM_ANDROID)
-    if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_L)) {
+    if (lf::touch::KeyPressed(KEY_TAB) || lf::touch::KeyPressed(KEY_L)) {
         cursorLocked_ = !cursorLocked_;
         if (cursorLocked_) DisableCursor();
         else EnableCursor();
@@ -152,10 +153,10 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         pitch_ -= delta.y * sensitivity * sensScale;
     }
 #else
-    if (GetTouchPointCount() > 0 && !IsDead()) {
-        Vector2 drag = GetGestureDragVector();
-        yaw_ += drag.x * 0.018f;
-        pitch_ -= drag.y * 0.018f;
+    if (!IsDead()) {
+        Vector2 drag = lf::touch::Look();
+        yaw_ += drag.x * 3.5f;
+        pitch_ -= drag.y * 3.5f;
     }
 #endif
 
@@ -175,8 +176,8 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         }
         morphineTimer_ = std::max(0.0f, morphineTimer_ - dt);
 
-        if (IsKeyPressed(KEY_H)) StartTreatment(Treatment::Bandage);
-        if (IsKeyPressed(KEY_J)) StartTreatment(Treatment::Morphine);
+        if (lf::touch::KeyPressed(KEY_H)) StartTreatment(Treatment::Bandage);
+        if (lf::touch::KeyPressed(KEY_J)) StartTreatment(Treatment::Morphine);
 
         if (treatment_ != Treatment::None) {
             treatTimer_ -= dt;
@@ -194,17 +195,17 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         }
     }
 
-    if (IsKeyPressed(KEY_V)) {
+    if (lf::touch::KeyPressed(KEY_V)) {
         thirdPerson_ = !thirdPerson_;
     }
 
-    aiming_ = !IsDead() && (IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsKeyDown(KEY_Q));
+    aiming_ = !IsDead() && (lf::touch::MouseDown(MOUSE_BUTTON_RIGHT) || lf::touch::KeyDown(KEY_Q));
 
     if (!IsDead()) {
-        if (IsKeyPressed(KEY_C)) {
+        if (lf::touch::KeyPressed(KEY_C)) {
             stance_ = (stance_ == Stance::Crouching) ? Stance::Standing : Stance::Crouching;
         }
-        if (IsKeyPressed(KEY_Z)) {
+        if (lf::touch::KeyPressed(KEY_Z)) {
             stance_ = (stance_ == Stance::Prone) ? Stance::Standing : Stance::Prone;
         }
     }
@@ -212,10 +213,10 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
     float moveForward = 0.0f;
     float moveRight = 0.0f;
     if (!IsDead()) {
-        if (IsKeyDown(KEY_W)) moveForward += 1.0f;
-        if (IsKeyDown(KEY_S)) moveForward -= 1.0f;
-        if (IsKeyDown(KEY_D)) moveRight += 1.0f;
-        if (IsKeyDown(KEY_A)) moveRight -= 1.0f;
+        if (lf::touch::KeyDown(KEY_W)) moveForward += 1.0f;
+        if (lf::touch::KeyDown(KEY_S)) moveForward -= 1.0f;
+        if (lf::touch::KeyDown(KEY_D)) moveRight += 1.0f;
+        if (lf::touch::KeyDown(KEY_A)) moveRight -= 1.0f;
     }
 
     float inputLen = std::sqrt(moveForward * moveForward + moveRight * moveRight);
@@ -225,7 +226,7 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         moveRight /= inputLen;
     }
 
-    bool wantsSprint = IsKeyDown(KEY_LEFT_SHIFT) && isMoving && !aiming_ && stance_ == Stance::Standing &&
+    bool wantsSprint = lf::touch::KeyDown(KEY_LEFT_SHIFT) && isMoving && !aiming_ && stance_ == Stance::Standing &&
                        !IsLimping() && !IsTreating();
     if (wantsSprint && stamina_ > 1.0f) {
         sprinting_ = true;
@@ -257,7 +258,7 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
 
     terrain.ResolveHorizontalCollision(feetPos_, 0.45f, currentEyeHeight_ + 0.15f);
 
-    if (!IsDead() && grounded_ && IsKeyPressed(KEY_SPACE)) {
+    if (!IsDead() && grounded_ && lf::touch::KeyPressed(KEY_SPACE)) {
         if (stance_ == Stance::Prone) {
             stance_ = Stance::Crouching;
         } else {
@@ -308,7 +309,7 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
     suppression_ = std::max(0.0f, suppression_ - 0.35f * dt);
     swayTime_ += dt;
     holdingBreath_ = false;
-    if (aiming_ && !IsDead() && IsKeyDown(KEY_LEFT_CONTROL) && !breathExhausted_ && breath_ > 0.0f) {
+    if (aiming_ && !IsDead() && lf::touch::KeyDown(KEY_LEFT_CONTROL) && !breathExhausted_ && breath_ > 0.0f) {
         holdingBreath_ = true;
         breath_ -= dt;
         if (breath_ <= 0.0f) { breath_ = 0.0f; breathExhausted_ = true; }

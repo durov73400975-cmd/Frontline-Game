@@ -61,6 +61,7 @@ private:
     int shopScroll_ = 0;
     int selectedSlot_ = 0;      // 0..6 for Inventory equip target
     int invScroll_ = 0;
+    int activeCredits_ = 0;
     int settingsTab_ = 0;       // 0=Graphics, 1=Audio, 2=Controls, 3=HUD
     std::string pendingMapId_;
     lf::core::GameConfig* activeCfg_ = nullptr;
