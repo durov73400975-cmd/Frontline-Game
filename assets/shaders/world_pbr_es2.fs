@@ -17,10 +17,21 @@ uniform float fogDensity;
 uniform float wetness;
 uniform float roughnessBase;
 
+float Hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
 void main() {
     vec4 texCol = texture2D(texture0, fragTexCoord);
     vec3 albedo = texCol.rgb * colDiffuse.rgb * fragColor.rgb;
-    albedo *= mix(1.0, 0.64, clamp(wetness, 0.0, 1.0));
+    float wet = clamp(wetness, 0.0, 1.0);
+
+    float dist = length(viewPos - fragPos);
+    float macroVar = 0.94 + 0.12 * Hash21(floor(fragPos.xz * 0.08));
+    albedo *= mix(1.0, macroVar, 0.42);
+    albedo *= mix(1.0, 0.62, wet);
 
     vec3 N = normalize(fragNormal);
     vec3 L = normalize(sunDir);
@@ -28,15 +39,23 @@ void main() {
     vec3 H = normalize(L + V);
 
     float ndl = max(dot(N, L), 0.0);
-    float rough = clamp(mix(roughnessBase, 0.18, wetness), 0.08, 1.0);
+    float wrap = clamp((dot(N, L) + 0.14) / 1.14, 0.0, 1.0);
+    float diff = mix(ndl, wrap, 0.25);
+
+    float rough = clamp(mix(roughnessBase, 0.16, wet), 0.08, 1.0);
     float shininess = mix(48.0, 6.0, rough * rough);
-    float spec = pow(max(dot(N, H), 0.0), shininess) * mix(0.14, 0.42, wetness) * ndl;
+    float specStrength = mix(0.20, 0.52, wet) * mix(1.10, 0.25, rough);
+    float spec = pow(max(dot(N, H), 0.0), shininess) * specStrength * ndl;
+
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    vec3 rim = ambientColor * fresnel * mix(0.08, 0.28, wet);
 
     float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = ambientColor * mix(0.45, 1.0, hemi);
-    vec3 lit = albedo * (ambient + sunColor * ndl) + sunColor * spec;
+    vec3 groundBounce = ambientColor * vec3(0.45, 0.41, 0.35);
+    vec3 ambient = mix(groundBounce, ambientColor * 1.06, hemi);
+    vec3 lit = albedo * (ambient + sunColor * diff * 1.08) + sunColor * spec + rim;
+    lit = lit / (lit + vec3(1.25)) * 1.92;
 
-    float dist = length(viewPos - fragPos);
     float fogFactor = clamp(1.0 - exp(-dist * fogDensity), 0.0, 0.90);
     vec3 outRgb = mix(lit, fogColor, fogFactor);
 

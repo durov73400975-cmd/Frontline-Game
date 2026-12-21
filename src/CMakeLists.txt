@@ -5,6 +5,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
 option(BUILD_EXAMPLES "Build raylib examples" OFF)
 option(BUILD_GAMES "Build raylib games" OFF)
 
@@ -88,3 +92,6 @@ else()
 endif()
 
 target_include_directories(${PROJECT_NAME} PRIVATE src)
+if(ANDROID)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${ANDROID_NDK}/sources/android/native_app_glue)
+endif()

@@ -34,7 +34,7 @@ TrafficAgent MakeTrainAgent(std::vector<Vector2> pts, float speed, int cars,
     a.isTrain = true;
     a.loop = false;
     a.carCount = cars;
-    a.carSpacing = 17.6f;
+    a.carSpacing = 18.2f;
     return a;
 }
 } // namespace
@@ -77,7 +77,7 @@ void CivilianTrafficSystem::BuildForRegion(const std::string& mapId,
             {{-200, 14}, {-1400, 120}, {-2600, 260}, {-1400, 136}},
             19.0f, Color{226, 226, 218, 255}, getHeight));
         // Kharkiv railway station passenger train
-        agents_.push_back(MakeTrainAgent({{-420, 98}, {420, 98}}, 14.0f, 5, getHeight));
+        agents_.push_back(MakeTrainAgent({{-420, 36}, {420, 36}}, 14.0f, 5, getHeight));
     } else if (mapId == "donetsk") {
         // Wide boulevard loop
         agents_.push_back(MakeRoadAgent(WorldModelType::CityBus,
@@ -94,7 +94,21 @@ void CivilianTrafficSystem::BuildForRegion(const std::string& mapId,
             {{140, -12}, {1100, -340}, {2200, -680}, {1100, -320}},
             18.5f, Color{192, 94, 84, 255}, getHeight));
         // Donetsk rail hub express train
-        agents_.push_back(MakeTrainAgent({{-480, 96}, {480, 96}}, 15.0f, 6, getHeight));
+        agents_.push_back(MakeTrainAgent({{-480, 96}, {-40, 96}}, 13.5f, 6, getHeight));
+        // Secondary regional cargo link toward Yasynuvata
+        agents_.push_back(MakeRoadAgent(WorldModelType::CargoTruck,
+            {{260, -140}, {680, -1200}, {1080, -2800}, {640, -1180}},
+            11.0f, Color{186, 192, 178, 255}, getHeight));
+    }
+    // Add a second commuter car on suburban loop for Berdyansk & Kharkiv
+    if (mapId == "berdyansk") {
+        agents_.push_back(MakeRoadAgent(WorldModelType::CityBus,
+            {{-620, 48}, {640, 48}, {640, -140}, {-620, -140}},
+            10.8f, Color{236, 208, 118, 255}, getHeight));
+    } else if (mapId == "kharkiv") {
+        agents_.push_back(MakeRoadAgent(WorldModelType::CargoTruck,
+            {{120, -160}, {1800, -40}, {3200, 120}, {1800, -10}},
+            11.5f, Color{182, 194, 212, 255}, getHeight));
     }
 }
 

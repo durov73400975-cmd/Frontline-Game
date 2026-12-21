@@ -1,95 +1,95 @@
 {
-  "version": "1.0",
+  "version": "2.0",
   "models": [
     {
       "file": "assets/models/world/vehicles/sedan.glb",
-      "bytes": 38768,
-      "verts": 632,
-      "tris": 492
+      "bytes": 67620,
+      "verts": 1072,
+      "tris": 744
     },
     {
       "file": "assets/models/world/vehicles/city_bus.glb",
-      "bytes": 25108,
-      "verts": 408,
-      "tris": 308
+      "bytes": 62520,
+      "verts": 1000,
+      "tris": 692
     },
     {
       "file": "assets/models/world/vehicles/cargo_truck.glb",
-      "bytes": 26996,
-      "verts": 456,
-      "tris": 384
+      "bytes": 57568,
+      "verts": 940,
+      "tris": 672
     },
     {
       "file": "assets/models/world/vehicles/train_car.glb",
-      "bytes": 19716,
-      "verts": 288,
-      "tris": 144
+      "bytes": 75460,
+      "verts": 1232,
+      "tris": 896
     },
     {
       "file": "assets/models/world/props/street_lamp.glb",
-      "bytes": 8868,
-      "verts": 136,
-      "tris": 104
+      "bytes": 13196,
+      "verts": 204,
+      "tris": 160
     },
     {
       "file": "assets/models/world/props/bus_stop.glb",
-      "bytes": 11792,
-      "verts": 168,
-      "tris": 84
+      "bytes": 27444,
+      "verts": 408,
+      "tris": 232
     },
     {
       "file": "assets/models/world/props/tree_pine.glb",
-      "bytes": 10036,
-      "verts": 156,
-      "tris": 140
+      "bytes": 18952,
+      "verts": 312,
+      "tris": 284
     },
     {
       "file": "assets/models/world/props/tree_oak.glb",
-      "bytes": 9348,
-      "verts": 136,
-      "tris": 84
+      "bytes": 35072,
+      "verts": 574,
+      "tris": 674
     },
     {
       "file": "assets/models/world/props/bench.glb",
-      "bytes": 6808,
-      "verts": 96,
-      "tris": 48
+      "bytes": 25724,
+      "verts": 384,
+      "tris": 192
     },
     {
       "file": "assets/models/world/props/port_crane.glb",
-      "bytes": 13212,
-      "verts": 192,
-      "tris": 96
+      "bytes": 47056,
+      "verts": 616,
+      "tris": 308
     },
     {
       "file": "assets/models/world/buildings/panel_house.glb",
-      "bytes": 100260,
-      "verts": 1512,
-      "tris": 756
+      "bytes": 316832,
+      "verts": 4776,
+      "tris": 2388
     },
     {
       "file": "assets/models/world/buildings/private_house.glb",
-      "bytes": 9952,
-      "verts": 138,
-      "tris": 66
+      "bytes": 60732,
+      "verts": 906,
+      "tris": 450
     },
     {
       "file": "assets/models/world/buildings/shop.glb",
-      "bytes": 8628,
-      "verts": 120,
-      "tris": 60
+      "bytes": 38844,
+      "verts": 576,
+      "tris": 288
     },
     {
       "file": "assets/models/world/buildings/school.glb",
-      "bytes": 80860,
-      "verts": 1224,
-      "tris": 612
+      "bytes": 201168,
+      "verts": 3056,
+      "tris": 1600
     },
     {
       "file": "assets/models/world/buildings/hospital.glb",
-      "bytes": 95344,
-      "verts": 1440,
-      "tris": 720
+      "bytes": 230864,
+      "verts": 3480,
+      "tris": 1740
     }
   ],
   "textures": [

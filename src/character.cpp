@@ -420,7 +420,7 @@ SkeletonPose CharacterSystem::EvaluateSkeleton(const CharacterRenderDesc& desc) 
     if (desc.dead) {
         // Collapsed prone ragdoll-style resting pose
         rootMat = MatrixMultiply(
-            MatrixRotateXYZ({86.0f * DEG2RAD, -desc.yaw, 8.0f * DEG2RAD}),
+            MatrixRotateXYZ({-86.0f * DEG2RAD, -desc.yaw, 8.0f * DEG2RAD}),
             MatrixTranslate(desc.pos.x, desc.pos.y + 0.16f, desc.pos.z)
         );
     }
@@ -438,7 +438,7 @@ SkeletonPose CharacterSystem::EvaluateSkeleton(const CharacterRenderDesc& desc) 
     }
     pose.pelvisBob = bob;
 
-    float pelvisPitch = slopePitch * 0.35f + pose.stanceBlendProne * 82.0f + pose.stanceBlendCrouch * 12.0f;
+    float pelvisPitch = -slopePitch * 0.35f - pose.stanceBlendProne * 82.0f - pose.stanceBlendCrouch * 12.0f;
     float pelvisRoll = slopeRoll * 0.35f + (isMoving ? c1 * 2.8f * moveAmp : 0.0f) + desc.leanAmount * 8.0f;
     float pelvisYaw = isMoving ? s1 * 4.5f * moveAmp : 0.0f;
     local[static_cast<size_t>(BoneId::Pelvis)] = {{0.0f, pelvisY + bob, 0.0f}, {pelvisPitch, pelvisYaw, pelvisRoll}};
@@ -451,37 +451,40 @@ SkeletonPose CharacterSystem::EvaluateSkeleton(const CharacterRenderDesc& desc) 
     if (desc.animState == AnimState::VehicleEnter || desc.animState == AnimState::VehicleExit) {
         forwardLean += std::sin(desc.actionProgress * PI) * 26.0f;
     }
-    local[static_cast<size_t>(BoneId::SpineLower)] = {{0.0f, 0.14f, 0.0f}, {forwardLean * 0.45f, torsoTwist * 0.4f, desc.leanAmount * 12.0f}};
-    local[static_cast<size_t>(BoneId::SpineUpper)] = {{0.0f, 0.16f, 0.0f}, {forwardLean * 0.35f + breath * 140.0f, torsoTwist * 0.35f, desc.leanAmount * 10.0f}};
-    local[static_cast<size_t>(BoneId::Chest)]      = {{0.0f, 0.16f, 0.0f}, {forwardLean * 0.20f + headPitchDeg * 0.22f, torsoTwist * 0.25f, 0.0f}};
+    // Coordinate convention (forward = -Z, up = +Y):
+    //   Spine/Neck/Head (+Y): -rx leans forward toward -Z
+    //   Arms/Legs (-Y):       +rx swings forward toward -Z, -rx swings backward toward +Z
+    local[static_cast<size_t>(BoneId::SpineLower)] = {{0.0f, 0.14f, 0.0f}, {-forwardLean * 0.45f, torsoTwist * 0.4f, desc.leanAmount * 12.0f}};
+    local[static_cast<size_t>(BoneId::SpineUpper)] = {{0.0f, 0.16f, 0.0f}, {-forwardLean * 0.35f - breath * 140.0f, torsoTwist * 0.35f, desc.leanAmount * 10.0f}};
+    local[static_cast<size_t>(BoneId::Chest)]      = {{0.0f, 0.16f, 0.0f}, {-forwardLean * 0.20f + headPitchDeg * 0.22f, torsoTwist * 0.25f, 0.0f}};
 
     // --- Neck & Head ---
-    local[static_cast<size_t>(BoneId::Neck)] = {{0.0f, 0.15f, 0.0f}, {-pose.stanceBlendProne * 68.0f + headPitchDeg * 0.3f, pose.headYawDeg * 0.4f, 0.0f}};
-    local[static_cast<size_t>(BoneId::Head)] = {{0.0f, 0.11f, 0.0f}, {headPitchDeg * 0.48f - forwardLean * 0.25f, pose.headYawDeg * 0.6f, 0.0f}};
+    local[static_cast<size_t>(BoneId::Neck)] = {{0.0f, 0.15f, 0.0f}, {pose.stanceBlendProne * 68.0f + headPitchDeg * 0.3f, pose.headYawDeg * 0.4f, 0.0f}};
+    local[static_cast<size_t>(BoneId::Head)] = {{0.0f, 0.11f, 0.0f}, {headPitchDeg * 0.48f + forwardLean * 0.25f, pose.headYawDeg * 0.6f, 0.0f}};
 
-    // --- Legs (anatomical hip-thigh-shin-foot swing) ---
+    // --- Legs (anatomical hip-thigh-shin-foot swing, +rx forward toward -Z) ---
     float strideDeg = isMoving ? (32.0f * moveAmp * sprintBoost) : 0.0f;
-    float crouchHipBase = pose.stanceBlendCrouch * -52.0f;
-    float crouchKneeBase = pose.stanceBlendCrouch * 82.0f;
+    float crouchHipBase = pose.stanceBlendCrouch * 52.0f;
+    float crouchKneeBase = pose.stanceBlendCrouch * -82.0f;
     float proneCrawlSwing = (desc.animState == AnimState::ProneCrawl) ? s1 * 18.0f : 0.0f;
 
     float thighLPitch = s1 * strideDeg + crouchHipBase + proneCrawlSwing;
     float thighRPitch = -s1 * strideDeg + crouchHipBase - proneCrawlSwing;
-    float kneeLPitch = std::max(0.0f, -s1) * (46.0f * moveAmp * sprintBoost) + crouchKneeBase;
-    float kneeRPitch = std::max(0.0f,  s1) * (46.0f * moveAmp * sprintBoost) + crouchKneeBase;
-    float footLPitch = -(thighLPitch * 0.45f + kneeLPitch * 0.45f) + pose.stanceBlendProne * -45.0f;
-    float footRPitch = -(thighRPitch * 0.45f + kneeRPitch * 0.45f) + pose.stanceBlendProne * -45.0f;
+    float kneeLPitch = -std::max(0.0f,  s1) * (46.0f * moveAmp * sprintBoost) + crouchKneeBase;
+    float kneeRPitch = -std::max(0.0f, -s1) * (46.0f * moveAmp * sprintBoost) + crouchKneeBase;
+    float footLPitch = -(thighLPitch * 0.45f + kneeLPitch * 0.45f) + pose.stanceBlendProne * 45.0f;
+    float footRPitch = -(thighRPitch * 0.45f + kneeRPitch * 0.45f) + pose.stanceBlendProne * 45.0f;
 
     if (desc.animState == AnimState::Airborne) {
-        thighLPitch = -26.0f; kneeLPitch = 42.0f; footLPitch = -12.0f;
-        thighRPitch =  12.0f; kneeRPitch = 24.0f; footRPitch = -8.0f;
+        thighLPitch =  26.0f; kneeLPitch = -42.0f; footLPitch = 12.0f;
+        thighRPitch = -12.0f; kneeRPitch = -24.0f; footRPitch =  8.0f;
     } else if (desc.inVehicle || desc.animState == AnimState::Seated) {
-        thighLPitch = -82.0f; kneeLPitch = 86.0f; footLPitch = -6.0f;
-        thighRPitch = -82.0f; kneeRPitch = 86.0f; footRPitch = -6.0f;
+        thighLPitch = 82.0f; kneeLPitch = -86.0f; footLPitch = 6.0f;
+        thighRPitch = 82.0f; kneeRPitch = -86.0f; footRPitch = 6.0f;
     } else if (desc.animState == AnimState::VehicleEnter || desc.animState == AnimState::VehicleExit) {
         float w = std::sin(desc.actionProgress * PI);
-        thighLPitch = -65.0f * w;
-        kneeLPitch = 78.0f * w;
+        thighLPitch = 65.0f * w;
+        kneeLPitch = -78.0f * w;
     }
 
     pose.leftFootPlanted = (s1 >= -0.15f);
@@ -499,44 +502,45 @@ SkeletonPose CharacterSystem::EvaluateSkeleton(const CharacterRenderDesc& desc) 
     local[static_cast<size_t>(BoneId::ClavicleL)] = {{-0.08f, 0.09f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     local[static_cast<size_t>(BoneId::ClavicleR)] = {{ 0.08f, 0.09f, 0.0f}, {0.0f, 0.0f, 0.0f}};
 
+    const float proneArmComp = pose.stanceBlendProne * 78.0f;
     if (desc.reloading || desc.animState == AnimState::Reload) {
         float rw = std::sin(std::clamp(desc.reloadProgress, 0.0f, 1.0f) * PI);
-        local[static_cast<size_t>(BoneId::UpperArmR)] = {{ 0.15f, 0.0f, 0.0f}, {-42.0f - rw * 12.0f, 14.0f, -12.0f}};
-        local[static_cast<size_t>(BoneId::ForearmR)]  = {{0.0f, -0.29f, 0.0f}, {-38.0f + rw * 18.0f, 0.0f, 0.0f}};
+        local[static_cast<size_t>(BoneId::UpperArmR)] = {{ 0.15f, 0.0f, 0.0f}, {34.0f + rw * 12.0f + proneArmComp,  12.0f, -10.0f}};
+        local[static_cast<size_t>(BoneId::ForearmR)]  = {{0.0f, -0.29f, 0.0f}, {38.0f - rw * 16.0f, 0.0f, 0.0f}};
         local[static_cast<size_t>(BoneId::HandR)]     = {{0.0f, -0.26f, 0.0f}, {0.0f, 0.0f, 0.0f}};
 
-        local[static_cast<size_t>(BoneId::UpperArmL)] = {{-0.15f, 0.0f, 0.0f}, {-56.0f + rw * 28.0f, -24.0f, 16.0f}};
-        local[static_cast<size_t>(BoneId::ForearmL)]  = {{0.0f, -0.29f, 0.0f}, {-48.0f - rw * 22.0f, 0.0f, 0.0f}};
+        local[static_cast<size_t>(BoneId::UpperArmL)] = {{-0.15f, 0.0f, 0.0f}, {46.0f - rw * 24.0f + proneArmComp, -22.0f,  14.0f}};
+        local[static_cast<size_t>(BoneId::ForearmL)]  = {{0.0f, -0.29f, 0.0f}, {44.0f + rw * 18.0f, 0.0f, 0.0f}};
         local[static_cast<size_t>(BoneId::HandL)]     = {{0.0f, -0.26f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     } else if (desc.interacting || desc.animState == AnimState::Interact || desc.animState == AnimState::Treating) {
         float iw = (desc.actionProgress > 0.01f) ? std::sin(desc.actionProgress * PI) : (0.5f + 0.5f * s2);
-        local[static_cast<size_t>(BoneId::UpperArmR)] = {{ 0.15f, 0.0f, 0.0f}, {-64.0f - iw * 16.0f, 10.0f, -10.0f}};
-        local[static_cast<size_t>(BoneId::ForearmR)]  = {{0.0f, -0.29f, 0.0f}, {-28.0f - iw * 18.0f, 0.0f, 0.0f}};
+        local[static_cast<size_t>(BoneId::UpperArmR)] = {{ 0.15f, 0.0f, 0.0f}, {52.0f + iw * 14.0f + proneArmComp,  10.0f,  -8.0f}};
+        local[static_cast<size_t>(BoneId::ForearmR)]  = {{0.0f, -0.29f, 0.0f}, {30.0f + iw * 14.0f, 0.0f, 0.0f}};
         local[static_cast<size_t>(BoneId::HandR)]     = {{0.0f, -0.26f, 0.0f}, {0.0f, 0.0f, 0.0f}};
 
-        local[static_cast<size_t>(BoneId::UpperArmL)] = {{-0.15f, 0.0f, 0.0f}, {-52.0f - iw * 12.0f, -18.0f, 12.0f}};
-        local[static_cast<size_t>(BoneId::ForearmL)]  = {{0.0f, -0.29f, 0.0f}, {-42.0f, 0.0f, 0.0f}};
+        local[static_cast<size_t>(BoneId::UpperArmL)] = {{-0.15f, 0.0f, 0.0f}, {44.0f + iw * 12.0f + proneArmComp, -18.0f,  12.0f}};
+        local[static_cast<size_t>(BoneId::ForearmL)]  = {{0.0f, -0.29f, 0.0f}, {36.0f, 0.0f, 0.0f}};
         local[static_cast<size_t>(BoneId::HandL)]     = {{0.0f, -0.26f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     } else if (desc.holdingWeapon) {
-        float sprintDrop = desc.sprinting ? 18.0f : 0.0f;
-        float aimRaise = desc.aiming ? -14.0f : 0.0f;
+        float sprintDrop = desc.sprinting ? -10.0f : 0.0f;
+        float aimRaise = desc.aiming ? 12.0f : 0.0f;
         float armBob = isMoving ? s2 * 3.0f * moveAmp : 0.0f;
-        local[static_cast<size_t>(BoneId::UpperArmR)] = {{ 0.15f, 0.0f, 0.0f}, {-46.0f + sprintDrop + aimRaise + armBob, 12.0f, -10.0f}};
-        local[static_cast<size_t>(BoneId::ForearmR)]  = {{0.0f, -0.29f, 0.0f}, {-42.0f - aimRaise * 0.4f, 0.0f, 0.0f}};
+        local[static_cast<size_t>(BoneId::UpperArmR)] = {{ 0.15f, 0.0f, 0.0f}, {30.0f + sprintDrop + aimRaise + armBob + proneArmComp,  10.0f,  -8.0f}};
+        local[static_cast<size_t>(BoneId::ForearmR)]  = {{0.0f, -0.29f, 0.0f}, {36.0f + aimRaise * 0.35f, 0.0f, 0.0f}};
         local[static_cast<size_t>(BoneId::HandR)]     = {{0.0f, -0.26f, 0.0f}, {0.0f, 0.0f, 0.0f}};
 
-        local[static_cast<size_t>(BoneId::UpperArmL)] = {{-0.15f, 0.0f, 0.0f}, {-58.0f + sprintDrop * 0.8f + aimRaise + armBob, -28.0f, 14.0f}};
-        local[static_cast<size_t>(BoneId::ForearmL)]  = {{0.0f, -0.29f, 0.0f}, {-36.0f, 0.0f, 0.0f}};
+        local[static_cast<size_t>(BoneId::UpperArmL)] = {{-0.15f, 0.0f, 0.0f}, {40.0f + sprintDrop * 0.8f + aimRaise + armBob + proneArmComp, -22.0f,  12.0f}};
+        local[static_cast<size_t>(BoneId::ForearmL)]  = {{0.0f, -0.29f, 0.0f}, {32.0f, 0.0f, 0.0f}};
         local[static_cast<size_t>(BoneId::HandL)]     = {{0.0f, -0.26f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     } else {
         // Natural swinging arms (unarmed / patrol / dummies)
         float armSwing = isMoving ? s1 * 24.0f * moveAmp : 0.0f;
-        local[static_cast<size_t>(BoneId::UpperArmL)] = {{-0.15f, 0.0f, 0.0f}, { armSwing, 0.0f,  6.0f}};
-        local[static_cast<size_t>(BoneId::ForearmL)]  = {{0.0f, -0.29f, 0.0f}, {-10.0f - std::max(0.0f, armSwing) * 0.4f, 0.0f, 0.0f}};
+        local[static_cast<size_t>(BoneId::UpperArmL)] = {{-0.15f, 0.0f, 0.0f}, {-armSwing + proneArmComp, 0.0f,  4.0f}};
+        local[static_cast<size_t>(BoneId::ForearmL)]  = {{0.0f, -0.29f, 0.0f}, {12.0f + std::max(0.0f, -armSwing) * 0.4f, 0.0f, 0.0f}};
         local[static_cast<size_t>(BoneId::HandL)]     = {{0.0f, -0.26f, 0.0f}, {0.0f, 0.0f, 0.0f}};
 
-        local[static_cast<size_t>(BoneId::UpperArmR)] = {{ 0.15f, 0.0f, 0.0f}, {-armSwing, 0.0f, -6.0f}};
-        local[static_cast<size_t>(BoneId::ForearmR)]  = {{0.0f, -0.29f, 0.0f}, {-10.0f - std::max(0.0f, -armSwing) * 0.4f, 0.0f, 0.0f}};
+        local[static_cast<size_t>(BoneId::UpperArmR)] = {{ 0.15f, 0.0f, 0.0f}, { armSwing + proneArmComp, 0.0f, -4.0f}};
+        local[static_cast<size_t>(BoneId::ForearmR)]  = {{0.0f, -0.29f, 0.0f}, {12.0f + std::max(0.0f,  armSwing) * 0.4f, 0.0f, 0.0f}};
         local[static_cast<size_t>(BoneId::HandR)]     = {{0.0f, -0.26f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     }
 

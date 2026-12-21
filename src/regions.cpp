@@ -80,11 +80,12 @@ void AddTree(std::vector<WorldBox>& boxes, const RegionCallbacks& cb, float x, f
     PushBox(boxes, x, y + 4.8f * scale, z, 2.0f * scale, 2.1f * scale, 2.0f * scale, Color{static_cast<unsigned char>(leaf.r + 12), static_cast<unsigned char>(leaf.g + 12), leaf.b, 255}, 2, false, false, true, 1, true);
 }
 
-void AddStreetLamp(std::vector<WorldBox>& boxes, const RegionCallbacks& cb, float x, float z) {
+void AddStreetLamp(std::vector<WorldBox>& boxes, const RegionCallbacks& cb, float x, float z, float armDirX = 1.0f) {
     float y = cb.getHeight(x, z);
-    PushBox(boxes, x, y, z, 0.18f, 5.4f, 0.18f, Color{58, 62, 66, 255}, 2, false, false, false, 1, true);
-    PushBox(boxes, x + 0.55f, y + 5.25f, z, 1.25f, 0.14f, 0.16f, Color{66, 70, 74, 255}, 2, false, false, false, 0, true);
-    PushBox(boxes, x + 1.05f, y + 5.10f, z, 0.38f, 0.12f, 0.24f, Color{245, 232, 185, 255}, 2, false, false, false, 0, true);
+    PushBox(boxes, x, y, z, 0.42f, 0.45f, 0.42f, Color{128, 130, 126, 255}, 2, false, false, false, 0, true);
+    PushBox(boxes, x, y + 0.45f, z, 0.18f, 5.0f, 0.18f, Color{58, 62, 66, 255}, 2, false, false, false, 1, true);
+    PushBox(boxes, x + 0.58f * armDirX, y + 5.30f, z, 1.28f, 0.14f, 0.16f, Color{66, 70, 74, 255}, 2, false, false, false, 0, true);
+    PushBox(boxes, x + 1.10f * armDirX, y + 5.14f, z, 0.42f, 0.12f, 0.26f, Color{245, 232, 185, 255}, 2, false, false, false, 0, true);
 }
 
 void AddBusStop(std::vector<WorldBox>& boxes, const RegionCallbacks& cb, float x, float z, bool alongX) {
@@ -274,69 +275,82 @@ float GetRegionHeightOffset(const std::string& mapId, float x, float z) {
 
 bool IsWaterOnRegion(const std::string& mapId, float x, float z) {
     if (mapId == "berdyansk") {
-        // Sea of Azov (south), excluding the Berdyansk Spit peninsula!
-        bool onSpit = (z >= 140.0f && z <= 340.0f && std::fabs(x + (z - 140.0f) * 0.14f) < 18.0f);
-        if (z > 145.0f && !onSpit) return true;
+        // Inner harbor seafront + full-scale Sea of Azov (south), excluding the Berdyansk Spit peninsula
+        bool onSpitInner = (z >= 140.0f && z <= 340.0f && std::fabs(x + (z - 140.0f) * 0.14f) < 18.0f);
+        if (z > 145.0f && z < 5600.0f && !onSpitInner) return true;
+        if (z >= 5600.0f) {
+            if (z <= 9400.0f) {
+                float spitX = -450.0f - (z - 5600.0f) * 0.22f;
+                if (std::fabs(x - spitX) < 260.0f) return false;
+            }
+            return z > 5800.0f;
+        }
         return false;
     }
     if (mapId == "kharkiv") {
-        // Lopan/Kharkiv river & Pechenihy Reservoir on the east
-        if (DistToSeg(x, z, -45.0f, -240.0f, 0.0f, 15.0f) < 10.0f) return true;
-        if (DistToSeg(x, z, 0.0f, 15.0f, 35.0f, 250.0f) < 11.0f) return true;
-        if (DistToSeg(x, z, 20.0f, -220.0f, 0.0f, 15.0f) < 9.0f) return true;
-        // Pechenihy Reservoir
-        float rx = (x - 325.0f) / 48.0f;
-        float rz = (z - 10.0f) / 145.0f;
+        // Lopan/Kharkiv rivers (aligned with BuildRegion rivers)
+        if (DistToSeg(x, z, -85.0f, -580.0f, 0.0f, 15.0f) < 14.0f) return true;
+        if (DistToSeg(x, z, 0.0f, 15.0f, 55.0f, 590.0f) < 15.0f) return true;
+        if (DistToSeg(x, z, 20.0f, -220.0f, 0.0f, 15.0f) < 10.0f) return true;
+        // Pechenihy Reservoir at real 1:4 scale (matches BuildRegion lake & LandmarkMarker)
+        float rx = (x - 11400.0f) / 720.0f;
+        float rz = (z - 600.0f) / 3650.0f;
         if (rx * rx + rz * rz < 1.0f) return true;
         return false;
     }
     if (mapId == "donetsk") {
-        // Kalmius River running N-S through eastern Donetsk center
+        // Kalmius River running N-S (inner corridor + outer theater alignment)
         if (DistToSeg(x, z, 22.0f, -240.0f, 28.0f, 240.0f) < 10.5f) return true;
-        // Kalmius Reservoir widening
+        if (std::fabs(z) > 240.0f && DistToSeg(x, z, 120.0f, -8200.0f, 420.0f, 6800.0f) < 58.0f) return true;
+        // Inner & outer Kalmius Reservoir widenings
         float rx = (x - 30.0f) / 22.0f;
         float rz = (z - 45.0f) / 72.0f;
         if (rx * rx + rz * rz < 1.0f) return true;
+        float rx2 = (x - 240.0f) / 170.0f;
+        float rz2 = (z - 1100.0f) / 720.0f;
+        if (rx2 * rx2 + rz2 * rz2 < 1.0f) return true;
         return false;
     }
     return false;
 }
 
 bool IsRoadOnRegion(const std::string& mapId, float x, float z) {
+    // Radial highways connecting city center (0, 0) to all 7 real satellite settlements (36x36 km)
+    if (IsRegionalMap(mapId)) {
+        for (const auto& s : GetSettlements(mapId)) {
+            if (DistToSeg(x, z, 0.0f, 0.0f, s.x, s.z) < (s.isCity ? 8.5f : 7.0f)) return true;
+        }
+    }
     if (mapId == "berdyansk") {
-        // Coastal M-14 highway + radial links to all 7 settlements
-        if (DistToSeg(x, z, -240.0f, 55.0f, 0.0f, 0.0f) < 7.5f) return true;
-        if (DistToSeg(x, z, 0.0f, 0.0f, 265.0f, -25.0f) < 7.5f) return true;
-        if (DistToSeg(x, z, -275.0f, -245.0f, 0.0f, 0.0f) < 6.5f) return true;
-        if (DistToSeg(x, z, -45.0f, -255.0f, 0.0f, 0.0f) < 6.5f) return true;
-        if (DistToSeg(x, z, 45.0f, -185.0f, 0.0f, 0.0f) < 6.0f) return true;
-        if (DistToSeg(x, z, 180.0f, -145.0f, 0.0f, 0.0f) < 6.0f) return true;
-        // Promenade avenue along Azov Sea
-        if (std::fabs(z - 118.0f) < 6.5f && std::fabs(x) < 180.0f) return true;
+        // Inner city avenues + seaside promenade
+        if (std::fabs(z - 118.0f) < 6.5f && std::fabs(x) < 260.0f) return true;
+        if (std::fabs(z) < 7.5f && std::fabs(x) < 320.0f) return true;
+        if (std::fabs(x) < 7.5f && z > -320.0f && z < 130.0f) return true;
+        // Ring road connecting northern quarters
+        if (std::fabs(z + 78.0f) < 5.5f && std::fabs(x) < 220.0f) return true;
         return false;
     }
     if (mapId == "kharkiv") {
-        // Radial highways to all 7 settlements + central boulevards
-        if (DistToSeg(x, z, -70.0f, -205.0f, 0.0f, 0.0f) < 7.0f) return true;
-        if (DistToSeg(x, z, -260.0f, 15.0f, 0.0f, 0.0f) < 7.5f) return true;
-        if (DistToSeg(x, z, -85.0f, 245.0f, 0.0f, 0.0f) < 7.0f) return true;
-        if (DistToSeg(x, z, 25.0f, 185.0f, 0.0f, 0.0f) < 6.5f) return true;
-        if (DistToSeg(x, z, 0.0f, 0.0f, 235.0f, 145.0f) < 7.5f) return true;
-        if (DistToSeg(x, z, 235.0f, 145.0f, 310.0f, 45.0f) < 6.5f) return true;
-        if (DistToSeg(x, z, 0.0f, 0.0f, 255.0f, -210.0f) < 7.0f) return true;
+        // Freedom Square boulevards + ring avenue
+        if (std::fabs(z) < 8.5f && std::fabs(x) < 340.0f) return true;
+        if (std::fabs(x) < 8.5f && std::fabs(z) < 340.0f) return true;
+        if (std::fabs(z + 92.0f) < 6.0f && std::fabs(x) < 260.0f) return true;
+        if (std::fabs(z - 92.0f) < 6.0f && std::fabs(x) < 260.0f) return true;
+        // Chuhuiv <-> Pechenihy <-> Staryi Saltiv eastern connector
+        if (DistToSeg(x, z, 8175.0f, 4400.0f, 12725.0f, 3325.0f) < 7.5f) return true;
+        if (DistToSeg(x, z, 9650.0f, -2150.0f, 12725.0f, 3325.0f) < 6.5f) return true;
         return false;
     }
     if (mapId == "donetsk") {
-        // Wide boulevards + regional highway links to all 7 satellite cities
-        if (std::fabs(x) < 8.5f && std::fabs(z) < 220.0f) return true;
-        if (std::fabs(z) < 8.5f && std::fabs(x) < 220.0f) return true;
-        if (DistToSeg(x, z, 15.0f, -185.0f, 0.0f, 0.0f) < 7.0f) return true;
-        if (DistToSeg(x, z, 0.0f, 0.0f, 165.0f, -45.0f) < 8.0f) return true;
-        if (DistToSeg(x, z, 165.0f, -45.0f, 270.0f, 15.0f) < 7.0f) return true;
-        if (DistToSeg(x, z, 165.0f, -45.0f, 195.0f, -265.0f) < 7.0f) return true;
-        if (DistToSeg(x, z, 195.0f, -265.0f, 275.0f, -210.0f) < 6.5f) return true;
-        if (DistToSeg(x, z, 0.0f, 0.0f, 185.0f, 175.0f) < 7.0f) return true;
-        if (DistToSeg(x, z, 185.0f, 175.0f, 295.0f, 255.0f) < 6.5f) return true;
+        // Wide boulevards + east-west/north-south grid
+        if (std::fabs(x) < 8.5f && std::fabs(z) < 340.0f) return true;
+        if (std::fabs(z) < 8.5f && std::fabs(x) < 340.0f) return true;
+        if (std::fabs(z + 52.0f) < 6.0f && std::fabs(x) < 240.0f) return true;
+        if (std::fabs(z - 52.0f) < 6.0f && std::fabs(x) < 240.0f) return true;
+        // Makiivka <-> Khartsyzk <-> Horlivka <-> Yenakiieve industrial connectors
+        if (DistToSeg(x, z, 2300.0f, -700.0f, 6350.0f, -550.0f) < 8.0f) return true;
+        if (DistToSeg(x, z, 2300.0f, -700.0f, 4000.0f, -7700.0f) < 7.5f) return true;
+        if (DistToSeg(x, z, 4000.0f, -7700.0f, 7475.0f, -5800.0f) < 7.0f) return true;
         return false;
     }
     return false;
@@ -367,11 +381,16 @@ void BuildRegion(const std::string& mapId,
             cb.addBuilding(cx, 110.0f, 20.0f, 12.0f, 2, false, {146, 148, 142, 255}, {72, 74, 78, 255}, {68, 74, 80, 255}, gid, 20 + c, true);
         }
 
-        // High-rise central avenues, school, hospital, shops
-        for (int i = -2; i <= 2; ++i) {
-            cb.addBuilding(i * 28.0f, -24.0f, 18.0f, 12.0f, 6 + (std::abs(i) % 3) * 2, false, {196, 190, 174, 255}, {92, 90, 86, 255}, {84, 88, 92, 255}, gid, 100 + i, true);
-            cb.addBuilding(i * 26.0f,  42.0f, 16.0f, 11.0f, 4 + (std::abs(i) % 2), false, {188, 176, 158, 255}, {86, 82, 78, 255}, {122, 68, 56, 255}, gid, 120 + i, false);
-            AddStreetLamp(boxes, cb, i * 24.0f, 114.0f);
+        // High-rise central avenues, waterfront quarter, courtyards, shops
+        for (int i = -4; i <= 4; ++i) {
+            float ax = i * 28.0f;
+            cb.addBuilding(ax, -24.0f, 18.0f, 12.0f, 5 + (std::abs(i) % 4) * 2, false, {196, 190, 174, 255}, {92, 90, 86, 255}, {84, 88, 92, 255}, gid, 100 + i, true);
+            cb.addBuilding(ax,  42.0f, 16.0f, 11.0f, 4 + (std::abs(i) % 3), false, {188, 176, 158, 255}, {86, 82, 78, 255}, {122, 68, 56, 255}, gid, 120 + i, false);
+            if (std::abs(i) >= 1) {
+                cb.addBuilding(ax, -58.0f, 17.0f, 11.5f, 5 + (std::abs(i) % 2) * 2, false, {182, 180, 168, 255}, {86, 88, 84, 255}, {76, 82, 86, 255}, gid, 140 + i, false);
+                cb.addBuilding(ax,  78.0f, 15.0f, 10.5f, 3 + (std::abs(i) % 2), false, {198, 186, 166, 255}, {92, 86, 80, 255}, {116, 64, 54, 255}, gid, 160 + i, false);
+            }
+            AddStreetLamp(boxes, cb, i * 24.0f, 114.0f, (i % 2 == 0) ? 1.0f : -1.0f);
             AddTree(boxes, cb, i * 22.0f + 8.0f, 112.0f, 1.0f, i + 4);
         }
         // Coastal parked civilian cars & bus
@@ -397,13 +416,19 @@ void BuildRegion(const std::string& mapId,
         landmarks.push_back({"Держпром", {-28, 26, -32}, true});
         landmarks.push_back({"Південний вокзал", {-68, 16, 18}, true});
         landmarks.push_back({"Метро", {22, 12, -16}, true});
-        landmarks.push_back({"Печенізьке водосховище", {325, 14, 10}, true});
+        landmarks.push_back({"Печенізьке водосховище", {11400, 18, 600}, true});
 
         // Derzhprom monumental constructivist complex
         cb.addBuilding(-28.0f, -32.0f, 36.0f, 18.0f, 9, false, {178, 180, 174, 255}, {92, 96, 94, 255}, {76, 80, 84, 255}, gid, 501, true);
         // Freedom Square paved plaza + Metro entrance pavilion
         PushBox(boxes, 0.0f, cb.getHeight(0, 0), -4.0f, 44.0f, 0.16f, 28.0f, Color{138, 138, 134, 255}, 1, false, false);
-        PushBox(boxes, 22.0f, cb.getHeight(22, -16), -16.0f, 7.5f, 3.2f, 5.5f, Color{48, 118, 86, 255}, 1, true, false); // Metro "M" kiosk
+        // Metro "M" pavilion with glazed entry, canopy & roof trim
+        {
+            float my = cb.getHeight(22.0f, -16.0f);
+            PushBox(boxes, 22.0f, my, -16.0f, 8.2f, 3.2f, 5.8f, Color{46, 114, 82, 255}, 1, true, false);
+            PushBox(boxes, 22.0f, my + 3.2f, -16.0f, 9.0f, 0.48f, 6.6f, Color{216, 220, 218, 255}, 1, true, false);
+            PushBox(boxes, 22.0f, my + 0.1f, -13.0f, 4.4f, 2.5f, 0.18f, Color{84, 134, 158, 255}, 2, false, false, false, 0, true);
+        }
         // Central Railway Station + train
         cb.addBuilding(-68.0f, 18.0f, 34.0f, 14.0f, 3, false, {192, 186, 170, 255}, {96, 90, 82, 255}, {78, 88, 92, 255}, gid, 508, true);
         AddTrain(boxes, cb, -72.0f, 34.0f, true, 5);
@@ -442,20 +467,36 @@ void BuildRegion(const std::string& mapId,
         landmarks.push_back({"Річка Кальміус", {28, 10, 45}, true});
         landmarks.push_back({"Промзона / Завод", {-82, 24, 72}, true});
 
-        // Donbas Arena style bowl stadium (multi-ring terraced cylinder)
-        float stY = cb.getHeight(-42.0f, -46.0f);
-        PushBox(boxes, -42.0f, stY, -46.0f, 52.0f, 13.0f, 52.0f, Color{186, 198, 212, 255}, 0, true, false, false, 1);
-        PushBox(boxes, -42.0f, stY + 13.0f, -46.0f, 42.0f, 3.2f, 42.0f, Color{58, 118, 178, 255}, 0, true, false, false, 1);
+        // Donbas Arena style multi-tier bowl stadium with green pitch & illuminated glass ring
+        {
+            const float sx = -42.0f, sz = -46.0f;
+            float stY = cb.getHeight(sx, sz);
+            // Paved oval plaza apron
+            PushBox(boxes, sx, stY - 0.05f, sz, 66.0f, 0.25f, 66.0f, Color{144, 146, 148, 255}, 1, false, false, false, 1);
+            // Outer glazed facade & steel rib ring
+            PushBox(boxes, sx, stY + 0.2f, sz, 54.0f, 4.5f, 54.0f, Color{154, 166, 178, 255}, 0, true, false, false, 1);
+            PushBox(boxes, sx, stY + 4.7f, sz, 56.0f, 5.2f, 56.0f, Color{72, 118, 164, 255}, 0, true, false, false, 1);
+            PushBox(boxes, sx, stY + 9.9f, sz, 58.0f, 3.0f, 58.0f, Color{198, 208, 218, 255}, 0, true, false, false, 1);
+            // Cantilevered metallic roof rim (8 outer ring segments forming open skylight)
+            for (int k = 0; k < 8; ++k) {
+                float a = k * 0.785398f;
+                float rx = sx + std::cos(a) * 23.0f;
+                float rz = sz + std::sin(a) * 23.0f;
+                PushBox(boxes, rx, stY + 12.9f, rz, 14.5f, 1.4f, 14.5f, Color{208, 216, 224, 255}, 0, true, false);
+            }
+            // Inner green football pitch visible from aerial view
+            PushBox(boxes, sx, stY + 12.95f, sz, 28.0f, 0.3f, 20.0f, Color{54, 126, 58, 255}, 1, false, false);
+        }
         // Kalmius river bridges
         AddBridge(boxes, cb, 24.0f, 0.0f, 36.0f, 14.0f, true);
         AddBridge(boxes, cb, 26.0f, -72.0f, 32.0f, 10.0f, true);
 
         // Wide boulevard residential quarters
-        for (int i = -2; i <= 2; ++i) {
+        for (int i = -3; i <= 3; ++i) {
             if (i == 0) continue;
             cb.addBuilding(i * 26.0f, -18.0f, 18.0f, 12.0f, 7 + (std::abs(i) % 3) * 2, false, {192, 186, 172, 255}, {88, 86, 82, 255}, {76, 80, 84, 255}, gid, 720 + i, true);
             cb.addBuilding(i * 26.0f,  26.0f, 17.0f, 11.0f, 5 + (std::abs(i) % 2) * 2, false, {182, 174, 158, 255}, {84, 82, 78, 255}, {92, 82, 72, 255}, gid, 740 + i, false);
-            AddStreetLamp(boxes, cb, -10.0f, i * 24.0f);
+            AddStreetLamp(boxes, cb, -10.0f, i * 24.0f, 1.0f);
             AddTree(boxes, cb, 11.0f, i * 22.0f, 1.05f, i + 3);
         }
         // Metallurgical plant & railway junction with train

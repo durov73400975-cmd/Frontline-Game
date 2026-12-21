@@ -20,6 +20,14 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
+      - name: Bundle assets next to executable
+        shell: pwsh
+        run: |
+          if (Test-Path assets) {
+            Copy-Item -Recurse -Force assets build/Release/assets
+          }
+          Get-ChildItem build/Release
+
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
@@ -43,8 +51,15 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
+      - name: Bundle assets next to executable
+        run: |
+          mkdir -p build/linux-pkg
+          cp build/LiniaFronta build/linux-pkg/
+          cp -r assets build/linux-pkg/assets
+          ls -la build/linux-pkg/
+
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
         with:
           name: linia-fronta-linux
-          path: build/LiniaFronta
+          path: build/linux-pkg/

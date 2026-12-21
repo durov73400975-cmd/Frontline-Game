@@ -171,6 +171,14 @@ public:
                                     Matrix& outBoneWorldMat) const;
 
     // Bind PBR shader uniforms before drawing character/gear meshes
+    // Store live scene lighting from EnvironmentSystem so soldiers/gear match world PBR & time-of-day
+    void SetSceneLighting(const Vector3& sunDir, Color sunCol, Color ambientCol,
+                          Color fogCol, float fogDensity);
+
+    // Store live scene lighting from EnvironmentSystem so soldiers/gear match world PBR & time-of-day
+    void SetSceneLighting(const Vector3& sunDir, Color sunCol, Color ambientCol,
+                          Color fogCol, float fogDensity);
+
     void ApplyPbrUniforms(const Vector3& cameraPos,
                           const Vector3& sunDir,
                           Color sunCol,
@@ -229,6 +237,16 @@ private:
                            Vector3 rotDeg,
                            float scale);
 
+    Vector3 sceneSunDir_{0.4f, 0.8f, -0.35f};
+    Color sceneSunCol_{255, 245, 224, 255};
+    Color sceneAmbientCol_{118, 130, 148, 255};
+    Color sceneFogCol_{152, 164, 178, 255};
+    float sceneFogDensity_ = 0.0022f;
+    Vector3 sceneSunDir_{0.4f, 0.8f, -0.35f};
+    Color sceneSunCol_{255, 245, 224, 255};
+    Color sceneAmbientCol_{118, 130, 148, 255};
+    Color sceneFogCol_{152, 164, 178, 255};
+    float sceneFogDensity_ = 0.0022f;
     bool initialized_ = false;
     std::array<GltfCharacterAsset, 3> factionRigs_{}; // 0=ZSU, 1=ATO, 2=RF
     GltfCharacterAsset fpArms_{};

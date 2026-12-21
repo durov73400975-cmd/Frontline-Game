@@ -12,19 +12,29 @@ float Rand01() { return static_cast<float>(std::rand()) / static_cast<float>(RAN
 
 EnvironmentSystem::EnvironmentSystem() {
     InitClouds();
-    particles_.resize(180);
+    particles_.resize(280);
     for (auto& p : particles_) RespawnParticle(p, {0, 0, 0});
 }
 
 void EnvironmentSystem::InitClouds() {
     clouds_.clear();
-    for (int i = 0; i < 24; ++i) {
-        float x = (Rand01() - 0.5f) * 900.0f;
-        float z = (Rand01() - 0.5f) * 900.0f;
-        float y = 115.0f + Rand01() * 38.0f;
-        float w = 48.0f + Rand01() * 72.0f;
-        float d = 32.0f + Rand01() * 54.0f;
-        clouds_.push_back({{x, y, z}, {w, 9.0f + Rand01() * 7.0f, d}, 2.5f + Rand01() * 3.5f});
+    // Layer 1: lower cumulus puffs (26 clouds)
+    for (int i = 0; i < 26; ++i) {
+        float x = (Rand01() - 0.5f) * 960.0f;
+        float z = (Rand01() - 0.5f) * 960.0f;
+        float y = 112.0f + Rand01() * 34.0f;
+        float w = 52.0f + Rand01() * 78.0f;
+        float d = 36.0f + Rand01() * 58.0f;
+        clouds_.push_back({{x, y, z}, {w, 10.0f + Rand01() * 8.0f, d}, 2.8f + Rand01() * 3.8f});
+    }
+    // Layer 2: high drifting cirrus streaks (14 clouds)
+    for (int i = 0; i < 14; ++i) {
+        float x = (Rand01() - 0.5f) * 1100.0f;
+        float z = (Rand01() - 0.5f) * 1100.0f;
+        float y = 175.0f + Rand01() * 36.0f;
+        float w = 85.0f + Rand01() * 95.0f;
+        float d = 24.0f + Rand01() * 34.0f;
+        clouds_.push_back({{x, y, z}, {w, 5.0f + Rand01() * 4.0f, d}, 4.5f + Rand01() * 4.2f});
     }
 }
 
@@ -36,7 +46,7 @@ void EnvironmentSystem::RespawnParticle(WeatherParticle& p, Vector3 center) {
         center.z + (Rand01() - 0.5f) * spread * 2.0f
     };
     if (weather_ == WeatherType::Rain) {
-        p.vel = {windVec_.x * 1.4f, -26.0f - Rand01() * 6.0f, windVec_.z * 1.4f};
+        p.vel = {windVec_.x * 1.6f, -29.0f - Rand01() * 7.0f, windVec_.z * 1.6f};
         p.len = 0.85f + Rand01() * 0.45f;
     } else {
         p.vel = {windVec_.x * 0.65f, -3.2f - Rand01() * 1.6f, windVec_.z * 0.65f};

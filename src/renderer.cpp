@@ -925,11 +925,17 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
     sWorldStreamer.Update(cam.position, maxDist);
     sWorldStreamer.ResetStats();
     // Update PBR shader uniforms (sun, sky ambient, fog, rain wetness)
+    const Vector3 sunDirLive = env.GetSunDirection();
+    const Color sunColLive = env.GetSunColor();
+    const Color skyColLive = env.GetSkyColor(terrain.GetSkyColor());
+    const Color fogColLive = env.GetFogColor(terrain.GetFogColor());
+    const float fogDensLive = 0.0022f * env.GetFogDensityMultiplier();
     sWorldAssets.UpdatePbrUniforms(
-        env.GetSunDirection(), env.GetSunColor(),
-        env.GetSkyColor(terrain.GetSkyColor()),
-        cam.position, env.GetFogColor(terrain.GetFogColor()),
-        0.0022f * env.GetFogDensityMultiplier(), env.GetWetness()
+        sunDirLive, sunColLive, skyColLive,
+        cam.position, fogColLive, fogDensLive, env.GetWetness()
+    );
+    characters_.GetGltfManager().SetSceneLighting(
+        sunDirLive, sunColLive, skyColLive, fogColLive, fogDensLive
     );
     // Stream 1500x1500 m binary disk sectors around player (3x3 active ring) + evict far sectors
     const int pSecX = static_cast<int>(std::floor(cam.position.x / 1500.0f));
@@ -959,18 +965,115 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
             ++it;
         }
     }
+    const auto HashProp = [](float x, float z, uint16_t mt) -> uint32_t {
+        uint32_t hx = static_cast<uint32_t>(static_cast<int32_t>(std::floor(x * 0.5f))) * 73856093u;
+        uint32_t hz = static_cast<uint32_t>(static_cast<int32_t>(std::floor(z * 0.5f))) * 19349663u;
+        uint32_t hm = static_cast<uint32_t>(mt) * 83492791u;
+        uint32_t h = hx ^ hz ^ hm;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return h ^ (h >> 16);
+    };
+    const bool isBerdyansk = (terrain.GetMapId() == "berdyansk");
     for (const auto& [k, sec] : sStreamedSectors) {
         (void)k;
         for (const auto& p : sec.props) {
             float pdx = p.x - cam.position.x;
             float pdz = p.z - cam.position.z;
-            if (pdx * pdx + pdz * pdz > maxDistSq) continue;
+            float d2 = pdx * pdx + pdz * pdz;
+            if (d2 > maxDistSq) continue;
+
+            // Fast dot-product frustum cull (keep nearby props within 28 m regardless of angle)
+            if (d2 > 784.0f) {
+                float fwdDot = pdx * viewDir.x + pdz * viewDir.z;
+                if (fwdDot < -24.0f) continue;
+            }
+
+            auto mtype = static_cast<lf::world::WorldModelType>(p.modelType);
+            // Distance-tier LOD for small street props (better FPS on weak PCs & Android)
+            if (mtype == lf::world::WorldModelType::Bench && d2 > 140.0f * 140.0f) continue;
+            if ((mtype == lf::world::WorldModelType::StreetLamp || mtype == lf::world::WorldModelType::BusStop) &&
+                d2 > 260.0f * 260.0f) continue;
+
+            uint32_t h = HashProp(p.x, p.z, p.modelType);
+            float h01 = static_cast<float>(h & 0xFFFFu) / 65535.0f;
+            float scale = 1.0f;
+            Color tint = WHITE;
+
+            switch (mtype) {
+                case lf::world::WorldModelType::PanelHouse: {
+                    static constexpr Color kPanelTints[] = {
+                        {242, 238, 228, 255}, {222, 226, 230, 255},
+                        {232, 222, 206, 255}, {214, 220, 212, 255}, {228, 218, 212, 255}
+                    };
+                    tint = kPanelTints[h % 5];
+                    scale = 0.88f + h01 * 0.28f;
+                    break;
+                }
+                case lf::world::WorldModelType::PrivateHouse: {
+                    static constexpr Color kHouseTints[] = {
+                        {246, 238, 222, 255}, {226, 208, 192, 255},
+                        {238, 236, 230, 255}, {216, 224, 214, 255}, {236, 218, 198, 255}
+                    };
+                    tint = kHouseTints[h % 5];
+                    scale = 0.88f + h01 * 0.26f;
+                    break;
+                }
+                case lf::world::WorldModelType::Shop: {
+                    static constexpr Color kShopTints[] = {
+                        {238, 234, 224, 255}, {210, 222, 234, 255},
+                        {236, 216, 206, 255}, {220, 228, 214, 255}
+                    };
+                    tint = kShopTints[h % 4];
+                    scale = 0.92f + h01 * 0.18f;
+                    break;
+                }
+                case lf::world::WorldModelType::TreePine:
+                case lf::world::WorldModelType::TreeOak: {
+                    static constexpr Color kTreeTints[] = {
+                        {240, 248, 232, 255}, {218, 236, 206, 255},
+                        {232, 238, 200, 255}, {204, 226, 198, 255}
+                    };
+                    tint = kTreeTints[h % 4];
+                    scale = 0.78f + h01 * 0.56f;
+                    break;
+                }
+                case lf::world::WorldModelType::Sedan: {
+                    static constexpr Color kCarTints[] = {
+                        {224, 226, 230, 255}, {182, 192, 204, 255}, {112, 132, 158, 255},
+                        {168, 92, 86, 255},   {96, 102, 108, 255},  {196, 184, 158, 255}
+                    };
+                    tint = kCarTints[h % 6];
+                    break;
+                }
+                case lf::world::WorldModelType::CityBus: {
+                    static constexpr Color kBusTints[] = {
+                        {236, 208, 118, 255}, {216, 226, 236, 255}, {236, 234, 226, 255}
+                    };
+                    tint = kBusTints[h % 3];
+                    break;
+                }
+                case lf::world::WorldModelType::CargoTruck: {
+                    static constexpr Color kTruckTints[] = {
+                        {222, 224, 220, 255}, {182, 192, 174, 255}, {178, 194, 212, 255}
+                    };
+                    tint = kTruckTints[h % 3];
+                    break;
+                }
+                default:
+                    break;
+            }
+
+            float py = terrain.GetHeightAt(p.x, p.z);
+            if (isBerdyansk && mtype == lf::world::WorldModelType::PortCrane && p.z > 4800.0f) {
+                py = std::max(py, 0.0f);
+            }
+
             lf::world::WorldModelInstance inst{};
-            inst.type = static_cast<lf::world::WorldModelType>(p.modelType);
-            inst.pos = {p.x, terrain.GetHeightAt(p.x, p.z), p.z};
+            inst.type = mtype;
+            inst.pos = {p.x, py, p.z};
             inst.yawDeg = p.yawDeg;
-            inst.scale = 1.0f;
-            inst.tint = WHITE;
+            inst.scale = scale;
+            inst.tint = tint;
             inst.nightGlow = (inst.type == lf::world::WorldModelType::StreetLamp ||
                               inst.type == lf::world::WorldModelType::Shop ||
                               inst.type == lf::world::WorldModelType::Hospital);

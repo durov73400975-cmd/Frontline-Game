@@ -206,7 +206,10 @@ class MeshBuilder:
                 b = a + 1
                 c = base + (i + 1) * stride + j
                 d = c + 1
-                self.idx.extend([a, b, d, a, d, c])
+                if i > 0:
+                    self.idx.extend([a, b, d])
+                if i < lat - 1:
+                    self.idx.extend([a, d, c])
 
     def add_box(self, center, size, joint=0):
         hx, hy, hz = size[0]*0.5, size[1]*0.5, size[2]*0.5
@@ -395,7 +398,16 @@ ANIM_CLIPS = [
 ]
 
 def eval_clip_pose(clip_name, t01):
-    """Returns dict bone_idx -> (tx,ty,tz) optional override, plus bone_idx -> (rx,ry,rz) deg."""
+    """Returns dict bone_idx -> (tx,ty,tz) optional override, plus bone_idx -> (rx,ry,rz) deg.
+    Coordinate convention (character forward = -Z, up = +Y, right = +X):
+      - Limbs extending along -Y (UpperArm, Forearm, Thigh, Shin):
+          +rx swings forward toward -Z, -rx swings backward toward +Z.
+      - Spine/Torso/Pelvis/Head extending along +Y:
+          -rx leans forward toward -Z, +rx leans backward toward +Z.
+      - Arm inward yaw/roll toward centerline:
+          Left arm (x < 0):  ry < 0, rz > 0 brings hand inward (+X).
+          Right arm (x > 0): ry > 0, rz < 0 brings hand inward (-X).
+    """
     ang = t01 * math.tau
     s = math.sin(ang)
     c = math.cos(ang)
@@ -403,62 +415,72 @@ def eval_clip_pose(clip_name, t01):
     trans = {}
 
     if clip_name == "idle":
-        rots[4] = (2.0 + s * 1.5, 0.0, 0.0)
-        rots[12] = (-44.0, 12.0, -10.0); rots[13] = (-42.0, 0.0, 0.0)
-        rots[8]  = (-56.0, -26.0, 14.0); rots[9]  = (-36.0, 0.0, 0.0)
+        # Natural relaxed standing / low-ready tactical pose (arms slightly forward & down)
+        rots[4]  = (-2.0 - s * 1.5, 0.0, 0.0)
+        rots[12] = ( 28.0,  10.0,  -8.0); rots[13] = ( 36.0, 0.0, 0.0)
+        rots[8]  = ( 38.0, -22.0,  12.0); rots[9]  = ( 32.0, 0.0, 0.0)
     elif clip_name in ("walk", "jog", "sprint"):
         amp = 22.0 if clip_name == "walk" else (32.0 if clip_name == "jog" else 42.0)
         lean = 5.0 if clip_name == "walk" else (10.0 if clip_name == "jog" else 18.0)
         bob = abs(s) * (0.03 if clip_name == "walk" else (0.055 if clip_name == "jog" else 0.075))
         trans[1] = (0.0, 0.96 + bob, 0.0)
-        rots[2] = (lean * 0.6, s * 4.0, c * 2.0)
-        rots[4] = (lean * 0.4, -s * 4.0, 0.0)
-        rots[15] = ( s * amp, 0.0, 0.0); rots[16] = (max(0.0, -s) * amp * 1.25, 0.0, 0.0)
-        rots[18] = (-s * amp, 0.0, 0.0); rots[19] = (max(0.0,  s) * amp * 1.25, 0.0, 0.0)
-        rots[12] = (-46.0 + (14.0 if clip_name=="sprint" else 0.0) + s*4.0, 12.0, -10.0)
-        rots[13] = (-42.0, 0.0, 0.0)
-        rots[8]  = (-58.0 + (12.0 if clip_name=="sprint" else 0.0) - s*4.0, -26.0, 14.0)
-        rots[9]  = (-36.0, 0.0, 0.0)
+        rots[2]  = (-lean * 0.6, s * 4.0, c * 2.0)
+        rots[4]  = (-lean * 0.4, -s * 4.0, 0.0)
+        # Legs: +rx raises thigh forward (-Z), -rx bends knee backward (+Z)
+        rots[15] = ( s * amp, 0.0, 0.0); rots[16] = (-max(0.0,  s) * amp * 1.25, 0.0, 0.0)
+        rots[18] = (-s * amp, 0.0, 0.0); rots[19] = (-max(0.0, -s) * amp * 1.25, 0.0, 0.0)
+        # Arms: held forward (+rx) with natural stride bounce
+        sprint_drop = -10.0 if clip_name == "sprint" else 0.0
+        rots[12] = ( 32.0 + sprint_drop - s * 4.0,  10.0,  -8.0); rots[13] = ( 38.0, 0.0, 0.0)
+        rots[8]  = ( 42.0 + sprint_drop + s * 4.0, -22.0,  12.0); rots[9]  = ( 34.0, 0.0, 0.0)
     elif clip_name in ("crouch_idle", "crouch_walk"):
         sw = s * 18.0 if clip_name == "crouch_walk" else 0.0
-        trans[1] = (0.0, 0.62 + abs(s)*0.025 if clip_name=="crouch_walk" else 0.62, 0.0)
-        rots[1] = (14.0, 0.0, 0.0)
-        rots[2] = (16.0, 0.0, 0.0)
-        rots[15] = (-52.0 + sw, 0.0, 0.0); rots[16] = (82.0, 0.0, 0.0)
-        rots[18] = (-52.0 - sw, 0.0, 0.0); rots[19] = (82.0, 0.0, 0.0)
-        rots[12] = (-48.0, 12.0, -10.0); rots[13] = (-40.0, 0.0, 0.0)
-        rots[8]  = (-60.0, -26.0, 14.0); rots[9]  = (-34.0, 0.0, 0.0)
+        trans[1] = (0.0, 0.62 + abs(s) * 0.025 if clip_name == "crouch_walk" else 0.62, 0.0)
+        rots[1]  = (-14.0, 0.0, 0.0)
+        rots[2]  = (-16.0, 0.0, 0.0)
+        rots[15] = ( 52.0 + sw, 0.0, 0.0); rots[16] = (-82.0, 0.0, 0.0)
+        rots[18] = ( 52.0 - sw, 0.0, 0.0); rots[19] = (-82.0, 0.0, 0.0)
+        rots[12] = ( 36.0,  10.0,  -8.0); rots[13] = ( 38.0, 0.0, 0.0)
+        rots[8]  = ( 46.0, -22.0,  12.0); rots[9]  = ( 32.0, 0.0, 0.0)
     elif clip_name in ("prone_idle", "prone_crawl"):
         sw = s * 20.0 if clip_name == "prone_crawl" else 0.0
         trans[1] = (0.0, 0.22, 0.0)
-        rots[1] = (82.0, 0.0, 0.0)
-        rots[5] = (-68.0, 0.0, 0.0)
+        rots[1]  = (-82.0, 0.0, 0.0)  # pitch forward face-down (-Z)
+        rots[5]  = ( 68.0, 0.0, 0.0)  # lift head up to look forward
         rots[15] = (sw, 0.0, 0.0); rots[18] = (-sw, 0.0, 0.0)
-        rots[8] = (-60.0 + sw, -18.0, 14.0); rots[12] = (-55.0 - sw, 18.0, -14.0)
+        # Pelvis is pitched -82° forward, so +132°..+138° extends arms forward past the head
+        rots[8]  = (138.0 + sw, -14.0,  12.0); rots[9]  = ( 22.0, 0.0, 0.0)
+        rots[12] = (132.0 - sw,  14.0, -12.0); rots[13] = ( 22.0, 0.0, 0.0)
     elif clip_name == "jump":
         trans[1] = (0.0, 1.06, 0.0)
-        rots[15] = (-26.0, 0.0, 0.0); rots[16] = (44.0, 0.0, 0.0)
-        rots[18] = (14.0, 0.0, 0.0);  rots[19] = (26.0, 0.0, 0.0)
+        rots[15] = ( 26.0, 0.0, 0.0); rots[16] = (-44.0, 0.0, 0.0)
+        rots[18] = (-14.0, 0.0, 0.0); rots[19] = (-26.0, 0.0, 0.0)
+        rots[12] = ( 36.0,  10.0, -10.0); rots[13] = ( 34.0, 0.0, 0.0)
+        rots[8]  = ( 42.0, -18.0,  12.0); rots[9]  = ( 30.0, 0.0, 0.0)
     elif clip_name == "reload":
         rw = math.sin(t01 * math.pi)
-        rots[12] = (-42.0 - rw*14.0, 14.0, -12.0); rots[13] = (-38.0 + rw*18.0, 0.0, 0.0)
-        rots[8]  = (-56.0 + rw*30.0, -24.0, 16.0); rots[9]  = (-48.0 - rw*22.0, 0.0, 0.0)
+        rots[12] = ( 34.0 + rw * 12.0,  12.0, -10.0); rots[13] = ( 38.0 - rw * 16.0, 0.0, 0.0)
+        rots[8]  = ( 46.0 - rw * 24.0, -22.0,  14.0); rots[9]  = ( 44.0 + rw * 18.0, 0.0, 0.0)
     elif clip_name in ("interact", "treat"):
         iw = math.sin(t01 * math.pi)
-        rots[12] = (-62.0 - iw*16.0, 10.0, -10.0); rots[13] = (-32.0 - iw*16.0, 0.0, 0.0)
-        rots[8]  = (-52.0 - iw*12.0, -18.0, 12.0); rots[9]  = (-40.0, 0.0, 0.0)
+        rots[12] = ( 52.0 + iw * 14.0,  10.0,  -8.0); rots[13] = ( 30.0 + iw * 14.0, 0.0, 0.0)
+        rots[8]  = ( 44.0 + iw * 12.0, -18.0,  12.0); rots[9]  = ( 36.0, 0.0, 0.0)
     elif clip_name in ("enter_vehicle", "exit_vehicle"):
         w = math.sin(t01 * math.pi)
-        rots[2] = (24.0 * w, 0.0, 0.0)
-        rots[15] = (-66.0 * w, 0.0, 0.0); rots[16] = (78.0 * w, 0.0, 0.0)
+        rots[2]  = (-24.0 * w, 0.0, 0.0)
+        rots[15] = ( 66.0 * w, 0.0, 0.0); rots[16] = (-78.0 * w, 0.0, 0.0)
+        rots[12] = ( 34.0,  10.0,  -8.0); rots[13] = ( 34.0, 0.0, 0.0)
+        rots[8]  = ( 40.0, -18.0,  12.0); rots[9]  = ( 30.0, 0.0, 0.0)
     elif clip_name == "seated":
         trans[1] = (0.0, 0.56, 0.0)
-        rots[15] = (-84.0, 0.0, 0.0); rots[16] = (88.0, 0.0, 0.0)
-        rots[18] = (-84.0, 0.0, 0.0); rots[19] = (88.0, 0.0, 0.0)
+        rots[15] = ( 84.0, 0.0, 0.0); rots[16] = (-88.0, 0.0, 0.0)
+        rots[18] = ( 84.0, 0.0, 0.0); rots[19] = (-88.0, 0.0, 0.0)
+        rots[12] = ( 44.0,   8.0,  -8.0); rots[13] = ( 36.0, 0.0, 0.0)
+        rots[8]  = ( 44.0,  -8.0,   8.0); rots[9]  = ( 36.0, 0.0, 0.0)
     elif clip_name == "death":
         p = min(1.0, t01 * 1.15)
         trans[1] = (0.0, 0.96 * (1.0 - p) + 0.16 * p, 0.0)
-        rots[1] = (86.0 * p, 0.0, 10.0 * p)
+        rots[1]  = (-86.0 * p, 0.0, 10.0 * p)
 
     return trans, rots
 

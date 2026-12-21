@@ -815,7 +815,7 @@ void DrawHud(const lf::world::Terrain& terrain,
             "F8        - Inspect Weapon Animation",
             "B / I     - Weapon Shop / Inventory",
             "E / G     - Enter Vehicle / FPV Drone",
-            "M         - Switch City (Bakhmut/Mariupol/Avdiivka)",
+            "M         - Switch City (Berdyansk/Kharkiv/Donetsk)",
             "F5 / F6   - Cycle Weather / Time of Day",
             "F1 - F4   - TRAIN / 8v8 / 12v12 / SURVIVAL",
             "H / J / N - Bandage / Morphine / Buy Meds"

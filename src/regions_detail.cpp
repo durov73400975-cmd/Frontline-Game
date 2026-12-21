@@ -178,37 +178,57 @@ void PopulateRegionWorldModels(const std::string& mapId,
     outModels.clear();
     if (!IsRegionalMap(mapId) || !getHeight) return;
 
-    // Street lighting lines along main corridors (emissive warm glow at Dusk/Night)
-    for (int i = -4; i <= 4; ++i) {
+    auto isSafeDrySpot = [&](float x, float z) -> bool {
+        return !IsWaterOnRegion(mapId, x, z);
+    };
+
+    // Street lighting lines along main corridors (skip river/water crossings)
+    for (int i = -5; i <= 5; ++i) {
         float c = static_cast<float>(i) * 20.0f;
-        PushModel(outModels, WorldModelType::StreetLamp, c, -9.0f, 0.0f, 1.0f, WHITE, 1, true, getHeight);
-        PushModel(outModels, WorldModelType::StreetLamp, c,  9.0f, 180.0f, 1.0f, WHITE, 1, true, getHeight);
-        if (i % 2 == 0) {
+        if (isSafeDrySpot(c, -9.0f)) {
+            PushModel(outModels, WorldModelType::StreetLamp, c, -9.0f, 0.0f, 1.0f, WHITE, 1, true, getHeight);
+        }
+        if (isSafeDrySpot(c, 9.0f)) {
+            PushModel(outModels, WorldModelType::StreetLamp, c,  9.0f, 180.0f, 1.0f, WHITE, 1, true, getHeight);
+        }
+        if (i % 2 == 0 && isSafeDrySpot(c + 4.0f, 11.2f)) {
             PushModel(outModels, WorldModelType::Bench, c + 4.0f, 11.2f, 180.0f, 1.0f, WHITE, 2, false, getHeight);
         }
     }
 
-    // Civilian vehicles & bus stops
-    PushModel(outModels, WorldModelType::BusStop, 14.0f, 12.0f, 180.0f, 1.0f, WHITE, 1, false, getHeight);
-    PushModel(outModels, WorldModelType::CityBus, 6.0f, 10.5f, 90.0f, 1.0f, WHITE, 0, true, getHeight);
+    // Civilian vehicles & bus stops (verified dry coordinates away from rivers)
+    if (isSafeDrySpot(14.0f, 12.0f))
+        PushModel(outModels, WorldModelType::BusStop, 14.0f, 12.0f, 180.0f, 1.0f, WHITE, 1, false, getHeight);
+    if (isSafeDrySpot(6.0f, 10.5f))
+        PushModel(outModels, WorldModelType::CityBus, 6.0f, 10.5f, 90.0f, 1.0f, WHITE, 0, true, getHeight);
     PushModel(outModels, WorldModelType::Sedan, -14.0f, -6.5f, 90.0f, 1.0f, Color{220, 224, 232, 255}, 0, true, getHeight);
-    PushModel(outModels, WorldModelType::Sedan, 28.0f, -6.5f, -90.0f, 1.0f, Color{180, 92, 82, 255}, 0, true, getHeight);
+    const float eastCarX = (mapId == "donetsk") ? -42.0f : 34.0f;
+    if (isSafeDrySpot(eastCarX, -6.5f))
+        PushModel(outModels, WorldModelType::Sedan, eastCarX, -6.5f, -90.0f, 1.0f, Color{180, 92, 82, 255}, 0, true, getHeight);
     PushModel(outModels, WorldModelType::CargoTruck, -36.0f, 7.5f, 90.0f, 1.0f, WHITE, 0, true, getHeight);
 
-    // Park & avenue trees (real pine/oak GLBs)
-    for (int i = -5; i <= 5; ++i) {
+    // Park & avenue trees (real pine/oak GLBs, never placed in water)
+    for (int i = -6; i <= 6; ++i) {
         if (i == 0) continue;
-        float pos = static_cast<float>(i) * 17.0f;
-        PushModel(outModels, (i % 2 == 0) ? WorldModelType::TreeOak : WorldModelType::TreePine,
-                  pos, -14.5f, static_cast<float>(i * 37), 1.0f + (std::abs(i) % 3) * 0.12f,
-                  WHITE, 1, false, getHeight);
+        float pos = static_cast<float>(i) * 16.5f;
+        if (isSafeDrySpot(pos, -14.5f)) {
+            PushModel(outModels, (i % 2 == 0) ? WorldModelType::TreeOak : WorldModelType::TreePine,
+                      pos, -14.5f, static_cast<float>(i * 37), 1.0f + (std::abs(i) % 3) * 0.12f,
+                      WHITE, 1, false, getHeight);
+        }
+        if (isSafeDrySpot(pos, 15.5f) && std::abs(i) >= 2) {
+            PushModel(outModels, (i % 2 != 0) ? WorldModelType::TreeOak : WorldModelType::TreePine,
+                      pos, 15.5f, static_cast<float>(i * 53), 0.92f + (std::abs(i) % 3) * 0.10f,
+                      WHITE, 1, false, getHeight);
+        }
     }
 
     // Region-specific flagship .glb landmarks
     if (mapId == "berdyansk") {
         // Sea port cranes & coastal promenade
-        PushModel(outModels, WorldModelType::PortCrane, 54.0f, 78.0f, 180.0f, 1.05f, WHITE, 0, false, getHeight);
-        PushModel(outModels, WorldModelType::PortCrane, 78.0f, 78.0f, 180.0f, 1.05f, WHITE, 0, false, getHeight);
+        PushModel(outModels, WorldModelType::PortCrane, -48.0f, 134.0f, 180.0f, 1.05f, WHITE, 0, false, getHeight);
+        PushModel(outModels, WorldModelType::PortCrane, -20.0f, 134.0f, 180.0f, 1.05f, WHITE, 0, false, getHeight);
+        PushModel(outModels, WorldModelType::PortCrane,   8.0f, 134.0f, 180.0f, 1.05f, WHITE, 0, false, getHeight);
         PushModel(outModels, WorldModelType::PanelHouse, -42.0f, -48.0f, 0.0f, 1.0f, WHITE, 0, false, getHeight);
         PushModel(outModels, WorldModelType::School, 46.0f, -34.0f, 180.0f, 1.0f, WHITE, 0, false, getHeight);
         PushModel(outModels, WorldModelType::Hospital, -68.0f, 24.0f, 90.0f, 1.0f, WHITE, 0, true, getHeight);
@@ -216,7 +236,7 @@ void PopulateRegionWorldModels(const std::string& mapId,
     } else if (mapId == "kharkiv") {
         // Railway train cars + city blocks + school/hospital
         for (int c = 0; c < 4; ++c) {
-            PushModel(outModels, WorldModelType::TrainCar, -42.0f + c * 17.5f, 98.0f, 90.0f, 1.0f, WHITE, 0, true, getHeight);
+            PushModel(outModels, WorldModelType::TrainCar, -96.0f + c * 18.2f, 36.0f, 90.0f, 1.0f, WHITE, 0, true, getHeight);
         }
         PushModel(outModels, WorldModelType::PanelHouse, -68.0f, -62.0f, 0.0f, 1.1f, WHITE, 0, false, getHeight);
         PushModel(outModels, WorldModelType::PanelHouse, 68.0f, -62.0f, 180.0f, 1.1f, WHITE, 0, false, getHeight);
@@ -226,7 +246,7 @@ void PopulateRegionWorldModels(const std::string& mapId,
     } else if (mapId == "donetsk") {
         // Railway train cars + residential quarters + school/hospital
         for (int c = 0; c < 5; ++c) {
-            PushModel(outModels, WorldModelType::TrainCar, -56.0f + c * 17.5f, 96.0f, 90.0f, 1.0f, WHITE, 0, true, getHeight);
+            PushModel(outModels, WorldModelType::TrainCar, -56.0f + c * 18.2f, 96.0f, 90.0f, 1.0f, WHITE, 0, true, getHeight);
         }
         PushModel(outModels, WorldModelType::PanelHouse, 52.0f, -52.0f, 0.0f, 1.08f, WHITE, 0, false, getHeight);
         PushModel(outModels, WorldModelType::PanelHouse, -62.0f, -18.0f, 90.0f, 1.05f, WHITE, 0, false, getHeight);

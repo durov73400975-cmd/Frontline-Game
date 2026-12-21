@@ -104,12 +104,12 @@ void GltfCharacterManager::MapBones(GltfCharacterAsset& asset) {
         else if (asset.bones.spine < 0 && ContainsAny(n, {"spine1", "spine_02", "spine"})) asset.bones.spine = i;
         else if (asset.bones.neck < 0 && ContainsAny(n, {"neck"})) asset.bones.neck = i;
         else if (asset.bones.head < 0 && ContainsAny(n, {"head"})) asset.bones.head = i;
-        else if (asset.bones.handR < 0 && ContainsAny(n, {"righthand", "hand_r", "hand.r", "wrist_r"})) asset.bones.handR = i;
-        else if (asset.bones.handL < 0 && ContainsAny(n, {"lefthand", "hand_l", "hand.l", "wrist_l"})) asset.bones.handL = i;
-        else if (asset.bones.forearmR < 0 && ContainsAny(n, {"rightforearm", "lowerarm_r", "forearm.r"})) asset.bones.forearmR = i;
-        else if (asset.bones.forearmL < 0 && ContainsAny(n, {"leftforearm", "lowerarm_l", "forearm.l"})) asset.bones.forearmL = i;
-        else if (asset.bones.footL < 0 && ContainsAny(n, {"leftfoot", "foot_l", "foot.l"})) asset.bones.footL = i;
-        else if (asset.bones.footR < 0 && ContainsAny(n, {"rightfoot", "foot_r", "foot.r"})) asset.bones.footR = i;
+        else if (asset.bones.handR < 0 && ContainsAny(n, {"righthand", "handr", "hand_r", "hand.r", "wrist_r"})) asset.bones.handR = i;
+        else if (asset.bones.handL < 0 && ContainsAny(n, {"lefthand", "handl", "hand_l", "hand.l", "wrist_l"})) asset.bones.handL = i;
+        else if (asset.bones.forearmR < 0 && ContainsAny(n, {"rightforearm", "forearmr", "lowerarm_r", "forearm.r"})) asset.bones.forearmR = i;
+        else if (asset.bones.forearmL < 0 && ContainsAny(n, {"leftforearm", "forearml", "lowerarm_l", "forearm.l"})) asset.bones.forearmL = i;
+        else if (asset.bones.footL < 0 && ContainsAny(n, {"leftfoot", "footl", "foot_l", "foot.l"})) asset.bones.footL = i;
+        else if (asset.bones.footR < 0 && ContainsAny(n, {"rightfoot", "footr", "foot_r", "foot.r"})) asset.bones.footR = i;
     }
 }
 
@@ -406,6 +406,17 @@ bool GltfCharacterManager::GetAnimatedBoneWorldMatrix(const GltfCharacterAsset& 
     return true;
 }
 
+void GltfCharacterManager::SetSceneLighting(const Vector3& sunDir, Color sunCol, Color ambientCol,
+                                            Color fogCol, float fogDensity) {
+    float len = std::sqrt(sunDir.x * sunDir.x + sunDir.y * sunDir.y + sunDir.z * sunDir.z);
+    sceneSunDir_ = (len > 1e-4f) ? Vector3{sunDir.x / len, sunDir.y / len, sunDir.z / len}
+                                 : Vector3{0.4f, 0.8f, -0.35f};
+    sceneSunCol_ = sunCol;
+    sceneAmbientCol_ = ambientCol;
+    sceneFogCol_ = fogCol;
+    sceneFogDensity_ = fogDensity;
+}
+
 void GltfCharacterManager::ApplyPbrUniforms(const Vector3& cameraPos,
                                             const Vector3& sunDir,
                                             Color sunCol,
@@ -458,8 +469,8 @@ bool GltfCharacterManager::DrawGearSlotAttachment(GearSlot slot,
     const GltfGearAsset* gear = FindGearAsset(slot, itemId);
     if (gear == nullptr) return false;
 
-    ApplyPbrUniforms(cameraPos, {0.4f, -0.8f, 0.35f}, {255, 245, 224, 255}, {108, 120, 138, 255},
-                     {186, 198, 212, 255}, 1.0f, gear->matClass, hitFlash);
+    ApplyPbrUniforms(cameraPos, sceneSunDir_, sceneSunCol_, sceneAmbientCol_,
+                     sceneFogCol_, sceneFogDensity_, gear->matClass, hitFlash);
 
     Matrix local = MatrixMultiply(
         MatrixMultiply(MatrixScale(gear->scale, gear->scale, gear->scale),
@@ -496,8 +507,8 @@ bool GltfCharacterManager::DrawSoldierGltf(int faction,
         MatrixTranslate(pos.x, pos.y, pos.z)
     );
 
-    ApplyPbrUniforms(cameraPos, {0.4f, -0.8f, 0.35f}, {255, 245, 224, 255}, {108, 120, 138, 255},
-                     {186, 198, 212, 255}, 1.0f, MaterialClass::Fabric, hitFlash);
+    ApplyPbrUniforms(cameraPos, sceneSunDir_, sceneSunCol_, sceneAmbientCol_,
+                     sceneFogCol_, sceneFogDensity_, MaterialClass::Fabric, hitFlash);
     DrawModelWithMatrix(asset.model, entityWorld, WHITE);
 
     // Attach individually swappable modular gear models to animated bone sockets
@@ -540,8 +551,8 @@ bool GltfCharacterManager::DrawFirstPersonRigGltf(const Vector3& eyePos,
         MatrixTranslate(eyePos.x, eyePos.y - 0.14f, eyePos.z)
     );
 
-    ApplyPbrUniforms(cameraPos, {0.4f, -0.8f, 0.35f}, {255, 245, 224, 255}, {108, 120, 138, 255},
-                     {186, 198, 212, 255}, 0.5f, MaterialClass::Fabric, 0.0f);
+    ApplyPbrUniforms(cameraPos, sceneSunDir_, sceneSunCol_, sceneAmbientCol_,
+                     sceneFogCol_, sceneFogDensity_ * 0.5f, MaterialClass::Fabric, 0.0f);
     DrawModelWithMatrix(fpArms_.model, fpWorld, WHITE);
     return true;
 }
