@@ -23,10 +23,12 @@ public:
 
     int GetLastRenderedBoxes() const { return lastRenderedBoxes_; }
     int GetLastCulledBoxes() const { return lastCulledBoxes_; }
+    void TriggerShake(float amount) { shakeAmt_ = amount > shakeAmt_ ? amount : shakeAmt_; }
 
 private:
     int lastRenderedBoxes_ = 0;
     int lastCulledBoxes_ = 0;
+    float shakeAmt_ = 0.0f;
 };
 
 } // namespace lf::render

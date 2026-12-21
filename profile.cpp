@@ -18,6 +18,14 @@ void PlayerProfile::AddOwnedWeapon(const std::string& id) {
     }
 }
 
+bool PlayerProfile::OwnsDrone(const std::string& id) const {
+    return std::find(ownedDrones.begin(), ownedDrones.end(), id) != ownedDrones.end();
+}
+
+void PlayerProfile::AddOwnedDrone(const std::string& id) {
+    if (!OwnsDrone(id)) ownedDrones.push_back(id);
+}
+
 void PlayerProfile::RefreshAchievements() {
     if (totalKills >= 1) achFirstBlood = true;
     if (totalHeadshots >= 5) achSharpshooter = true;
@@ -62,6 +70,12 @@ PlayerProfile LoadProfile(const std::string& path) {
             if (slots.size() == 7) p.loadoutSlots = std::move(slots);
         }
         // Guarantee starter weapons always owned
+        if (j.contains("ownedDrones") && j["ownedDrones"].is_array()) {
+            p.ownedDrones = j["ownedDrones"].get<std::vector<std::string>>();
+        }
+        p.AddOwnedDrone("scout_mini");
+        p.selectedDrone = j.value("selectedDrone", p.selectedDrone);
+        if (!p.OwnsDrone(p.selectedDrone)) p.selectedDrone = "scout_mini";
         const char* starters[] = {"ak74m", "mp5", "m870", "svd", "pm", "awm", "rpg7"};
         for (const char* sid : starters) p.AddOwnedWeapon(sid);
 
@@ -97,6 +111,8 @@ bool SaveProfile(const std::string& path, const PlayerProfile& p) {
         {"matchHistory", p.matchHistory},
         {"ownedWeapons", p.ownedWeapons},
         {"loadoutSlots", p.loadoutSlots},
+        {"ownedDrones", p.ownedDrones},
+        {"selectedDrone", p.selectedDrone},
         {"achFirstBlood", p.achFirstBlood},
         {"achSharpshooter", p.achSharpshooter},
         {"achVeteran", p.achVeteran},

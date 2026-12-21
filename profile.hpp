@@ -22,6 +22,8 @@ struct PlayerProfile {
 
     std::vector<std::string> ownedWeapons = {"ak74m", "mp5", "m870", "svd", "pm", "awm", "rpg7"};
     std::vector<std::string> loadoutSlots = {"ak74m", "mp5", "m870", "svd", "pm", "awm", "rpg7"};
+    std::vector<std::string> ownedDrones = {"scout_mini"};
+    std::string selectedDrone = "scout_mini";
 
     bool achFirstBlood = false;
     bool achSharpshooter = false;
@@ -35,6 +37,8 @@ struct PlayerProfile {
 
     bool OwnsWeapon(const std::string& id) const;
     void AddOwnedWeapon(const std::string& id);
+    bool OwnsDrone(const std::string& id) const;
+    void AddOwnedDrone(const std::string& id);
     void RefreshAchievements();
 };
 

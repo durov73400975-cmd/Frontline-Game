@@ -1,4 +1,7 @@
+#include <cmath>
 #include "menu.hpp"
+#include "vehicles.hpp"
+#include "i18n.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -27,13 +30,35 @@ constexpr Color kMuted        {158, 170, 172, 230};
 bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol, int fontSize = 18, Color border = Color{140, 158, 158, 165}) {
     Vector2 m = GetMousePosition();
     bool hover = CheckCollisionPointRec(m, rect);
+    // Soft drop shadow
+    DrawRectangle(static_cast<int>(rect.x) + 3, static_cast<int>(rect.y) + 4,
+                  static_cast<int>(rect.width), static_cast<int>(rect.height), Color{0, 0, 0, 95});
+    // Main body
     DrawRectangleRec(rect, hover ? hoverCol : baseCol);
+    // Subtle top specular highlight strip for polished AAA look
+    DrawRectangle(static_cast<int>(rect.x) + 1, static_cast<int>(rect.y) + 1,
+                  static_cast<int>(rect.width) - 2, std::max(2, static_cast<int>(rect.height * 0.28f)),
+                  Color{255, 255, 255, hover ? (unsigned char)32 : (unsigned char)16});
+    // Animated left tactical accent bar + subtle hover shimmer sweep
+    float tNow = static_cast<float>(GetTime());
+    if (hover) {
+        int shimmerX = static_cast<int>(rect.x + std::fmod(tNow * 240.0f, rect.width + 60.0f) - 30.0f);
+        if (shimmerX > rect.x && shimmerX + 24 < rect.x + rect.width) {
+            DrawRectangle(shimmerX, static_cast<int>(rect.y) + 1, 24, static_cast<int>(rect.height) - 2, Color{255, 232, 160, 26});
+        }
+    }
+    unsigned char barGlow = static_cast<unsigned char>(hover ? (215 + 40 * std::sin(tNow * 7.0f)) : border.a);
+    DrawRectangle(static_cast<int>(rect.x), static_cast<int>(rect.y),
+                  hover ? 6 : 3, static_cast<int>(rect.height),
+                  hover ? Color{kGold.r, kGold.g, kGold.b, barGlow} : border);
+    // Crisp border
     DrawRectangleLinesEx(rect, hover ? 2.0f : 1.0f, hover ? kGold : border);
     int tw = MeasureText(text, fontSize);
-    DrawText(text,
-             static_cast<int>(rect.x + (rect.width - tw) * 0.5f),
-             static_cast<int>(rect.y + (rect.height - fontSize) * 0.5f),
-             fontSize, RAYWHITE);
+    int tx = static_cast<int>(rect.x + (rect.width - tw) * 0.5f) + (hover ? 2 : 0);
+    int ty = static_cast<int>(rect.y + (rect.height - fontSize) * 0.5f);
+    // Text shadow + crisp label
+    DrawText(text, tx + 1, ty + 1, fontSize, Color{0, 0, 0, 150});
+    DrawText(text, tx, ty, fontSize, hover ? Color{255, 245, 210, 255} : RAYWHITE);
     return hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 
@@ -88,6 +113,7 @@ MenuAction MenuScreen::Draw(bool isPause,
     DrawText("ESC: Pause/Lobby  |  B: Shop  |  I: Inventory  |  E: Vehicle  |  G: FPV Drone  |  R: Reload  |  V: 1P/3P",
              20, h - 22, 13, kMuted);
 
+    activeCfg_ = &cfg;
     MenuAction action = MenuAction::None;
     switch (page_) {
         case MenuPage::Main:      action = DrawMainPage(isPause, terrain, bots, net, profile); break;
@@ -113,7 +139,48 @@ MenuAction MenuScreen::DrawMainPage(bool isPause,
     DrawRectangle(px, py, panelW, 536, kPanelBg);
     DrawRectangleLines(px, py, panelW, 536, kGoldDim);
 
+    // Cinematic atmospheric bars, subtle animated scanline & tactical radar sweep in Lobby
+    float animT = static_cast<float>(GetTime());
+    int scrW = GetScreenWidth();
+    int scrH = GetScreenHeight();
+    // Moving horizontal scanline shimmer across viewport
+    int scanY = static_cast<int>(std::fmod(animT * 75.0f, static_cast<float>(scrH)));
+    DrawRectangle(0, scanY, scrW, 2, Color{230, 195, 95, 22});
+    // Top & bottom cinematic dark vignette strips
+    DrawRectangle(0, 0, scrW, 34, Color{6, 10, 12, 195});
+    DrawRectangle(0, scrH - 32, scrW, 32, Color{6, 10, 12, 210});
+    DrawLine(0, 34, scrW, 34, Color{205, 170, 76, 120});
+    DrawLine(0, scrH - 32, scrW, scrH - 32, Color{205, 170, 76, 120});
+    // Live animated scrolling tactical ticker at bottom
+    const char* ticker = TextFormat("LIVE FEED  //  %s (%s)  //  MODE: %s  //  44 WEAPONS  //  4 RECON DRONES  //  7 LANGUAGES",
+                                    terrain.GetCurrentMapInfo().displayName, terrain.GetCurrentMapInfo().sizeLabel, bots.GetModeName());
+    int tickW = MeasureText(ticker, 13);
+    int tickX = scrW - static_cast<int>(std::fmod(animT * 58.0f, static_cast<float>(scrW + tickW)));
+    DrawText(ticker, tickX, scrH - 22, 13, Color{232, 200, 110, 225});
+
+    // Animated tactical radar widget in bottom-right of Lobby
+    if (scrW > 880) {
+        int radX = scrW - 92;
+        int radY = scrH - 118;
+        float radR = 54.0f;
+        DrawCircle(radX, radY, radR, Color{10, 18, 22, 205});
+        DrawCircleLines(radX, radY, radR, Color{90, 215, 145, 175});
+        DrawCircleLines(radX, radY, radR * 0.55f, Color{90, 215, 145, 105});
+        float swAng = animT * 2.1f;
+        DrawLine(radX, radY, radX + static_cast<int>(std::cos(swAng) * radR),
+                 radY + static_cast<int>(std::sin(swAng) * radR), Color{95, 250, 150, 235});
+        // Pulsing contact blips
+        unsigned char bp = static_cast<unsigned char>(130 + 110 * std::sin(animT * 5.0f));
+        DrawCircle(radX + 18, radY - 14, 3.0f, Color{250, 92, 82, bp});
+        DrawCircle(radX - 22, radY + 12, 3.0f, Color{88, 200, 255, bp});
+        DrawCircle(radX + 6, radY + 24, 2.5f, Color{250, 208, 92, bp});
+        DrawText("RADAR", radX - 20, radY + 58, 10, Color{110, 230, 155, 200});
+    }
+
+    // Breathing animated gold divider under title
+    float divFrac = 0.55f + 0.45f * std::sin(animT * 2.4f);
     DrawText(isPause ? "MATCH PAUSED" : "COMMAND LOBBY", px + 22, py + 18, 22, kGold);
+    DrawRectangle(px + 22, py + 42, static_cast<int>((panelW - 44) * divFrac), 2, kGold);
     DrawText(TextFormat("ACTIVE MAP: %s  (%s)", terrain.GetCurrentMapInfo().displayName, terrain.GetCurrentMapInfo().sizeLabel),
              px + 22, py + 46, 13, kMuted);
 
@@ -121,46 +188,57 @@ MenuAction MenuScreen::DrawMainPage(bool isPause,
     float bw = static_cast<float>(panelW - 44);
     float y = static_cast<float>(py + 76);
 
-    if (DrawButton({bx, y, bw, 44}, isPause ? "RESUME BATTLE" : "DEPLOY / PLAY", kBtnAccent, kBtnAccHover, 20, kGold)) {
+    if (DrawButton({bx, y, bw, 44}, isPause ? lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Resume) : lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Play), kBtnAccent, kBtnAccHover, 20, kGold)) {
         return MenuAction::StartOrResume;
     }
     y += 52;
-    if (DrawButton({bx, y, bw, 38}, TextFormat("MODE: %s", bots.GetModeName()), kBtnBase, kBtnHover, 17)) {
+    if (DrawButton({bx, y, bw * 0.48f, 38}, TextFormat("%s: %s", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Mode), bots.GetModeName()), kBtnBase, kBtnHover, 16)) {
         return MenuAction::CycleMode;
     }
+    int curFac = activeCfg_ ? activeCfg_->faction : 0;
+    Color facAccent = (curFac == 0) ? Color{88, 172, 240, 255} : (curFac == 1 ? Color{220, 194, 72, 255} : Color{220, 88, 76, 255});
+    if (DrawButton({bx + bw * 0.52f, y, bw * 0.48f, 38}, TextFormat("%s: %s", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Faction), lf::core::GetFactionShort(curFac)), Color{32, 40, 48, 240}, Color{48, 60, 72, 255}, 16, facAccent)) {
+        return MenuAction::CycleFaction;
+    }
     y += 45;
-    if (DrawButton({bx, y, bw, 38}, TextFormat("SELECT MAP (%s)", terrain.GetCurrentMapInfo().displayName), kBtnBase, kBtnHover, 17)) {
+    if (DrawButton({bx, y, bw, 38}, TextFormat("%s (%s)", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::SelectMap), terrain.GetCurrentMapInfo().displayName), kBtnBase, kBtnHover, 17)) {
         page_ = MenuPage::Maps;
     }
     y += 45;
-    if (DrawButton({bx, y, bw, 38}, TextFormat("WEAPON SHOP (44 | %d OWNED)", static_cast<int>(profile.ownedWeapons.size())), kBtnBase, kBtnHover, 16)) {
+    if (DrawButton({bx, y, bw, 38}, TextFormat("%s (44 | %d)", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Shop), static_cast<int>(profile.ownedWeapons.size())), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Shop;
     }
     y += 45;
-    if (DrawButton({bx, y, bw, 38}, "INVENTORY / LOADOUT", kBtnBase, kBtnHover, 17)) {
+    if (DrawButton({bx, y, bw, 38}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Inventory), kBtnBase, kBtnHover, 17)) {
         page_ = MenuPage::Inventory;
     }
     y += 45;
-    if (DrawButton({bx, y, bw, 38}, "SETTINGS (60FPS / CONTROLS / HUD)", kBtnBase, kBtnHover, 15)) {
+    if (DrawButton({bx, y, bw, 38}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Settings), kBtnBase, kBtnHover, 15)) {
         page_ = MenuPage::Settings;
     }
     y += 45;
-    if (DrawButton({bx, y, bw, 38}, "STATS & ACHIEVEMENTS", kBtnBase, kBtnHover, 17)) {
+    if (DrawButton({bx, y, bw, 38}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Stats), kBtnBase, kBtnHover, 17)) {
         page_ = MenuPage::Stats;
     }
     y += 45;
+    if (DrawButton({bx, y, bw, 36}, TextFormat("%s: %s", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Language), lf::core::GetLanguageName(activeCfg_ ? activeCfg_->language : 0)),
+                   Color{32, 54, 68, 240}, Color{48, 82, 102, 255}, 15, kCyan)) {
+        if (activeCfg_) activeCfg_->language = (activeCfg_->language + 1) % lf::core::kLangCount;
+        return MenuAction::ApplyGraphics;
+    }
+    y += 42;
     if (DrawButton({bx, y, bw, 38}, TextFormat("NET: %s", net.GetModeLabel()), kBtnBase, kBtnHover, 16)) {
         return MenuAction::ToggleOnline;
     }
     y += 48;
     if (isPause) {
-        if (DrawButton({bx, y, bw, 38}, "RETURN TO LOBBY", Color{74, 58, 30, 240}, Color{112, 86, 42, 255}, 17)) {
+        if (DrawButton({bx, y, bw, 38}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::ReturnLobby), Color{74, 58, 30, 240}, Color{112, 86, 42, 255}, 17)) {
             page_ = MenuPage::Main;
             return MenuAction::ReturnToLobby;
         }
         y += 45;
     }
-    if (DrawButton({bx, y, bw, 38}, "EXIT TO DESKTOP", kBtnDanger, kBtnDangHover, 17)) {
+    if (DrawButton({bx, y, bw, 38}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Exit), kBtnDanger, kBtnDangHover, 17)) {
         return MenuAction::ExitGame;
     }
 
@@ -201,7 +279,7 @@ MenuAction MenuScreen::DrawMapsPage(const lf::world::Terrain& terrain) {
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
     DrawText("SELECT THEATER OF OPERATIONS", px + 26, py + 20, 24, kGold);
-    if (DrawButton({static_cast<float>(px + panelW - 140), static_cast<float>(py + 16), 114, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+    if (DrawButton({static_cast<float>(px + panelW - 140), static_cast<float>(py + 16), 114, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
 
@@ -266,7 +344,7 @@ MenuAction MenuScreen::DrawShopPage(lf::core::PlayerProfile& profile,
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
     DrawText(TextFormat("ARSENAL SHOP  |  44 WEAPONS  |  CREDITS: $%d", player.GetCredits()), px + 24, py + 18, 22, kGold);
-    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
 
@@ -379,7 +457,7 @@ MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
     DrawText("INVENTORY & LOADOUT (7 SLOTS)", px + 24, py + 18, 22, kGold);
-    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
 
@@ -437,6 +515,34 @@ MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
     }
 
     int botY = py + panelH - 46;
+    // Buyable Observation Drone Fleet bar (non-weaponized recon UAVs)
+    {
+        int dy = botY + 42;
+        DrawText("RECON DRONES (BUY / EQUIP):", px + 24, dy + 6, 13, kCyan);
+        const auto& dcat = lf::gameplay::GetDroneCatalog();
+        float dx = static_cast<float>(px + 250);
+        float dw = static_cast<float>((panelW - 274) / static_cast<int>(dcat.size()) - 6);
+        for (const auto& dm : dcat) {
+            bool owned = profile.OwnsDrone(dm.id);
+            bool eq = (profile.selectedDrone == dm.id);
+            const char* lbl = eq ? TextFormat("%s [ON]", dm.name)
+                            : (owned ? dm.name : TextFormat("%s $%d", dm.name, dm.price));
+            if (DrawButton({dx, static_cast<float>(dy), dw, 28}, lbl,
+                           eq ? Color{34, 96, 62, 240} : (owned ? kBtnBase : Color{54, 46, 28, 240}),
+                           kBtnHover, 11, eq ? kGreenOk : (owned ? kCyan : kGold))) {
+                if (!owned && player.SpendCredits(dm.price)) {
+                    profile.AddOwnedDrone(dm.id);
+                    profile.selectedDrone = dm.id;
+                    lf::core::SaveProfile("profile.json", profile);
+                } else if (owned) {
+                    profile.selectedDrone = dm.id;
+                    lf::core::SaveProfile("profile.json", profile);
+                }
+            }
+            dx += dw + 6;
+        }
+    }
+
     if (DrawButton({static_cast<float>(rx), static_cast<float>(botY), 96, 32}, "< PREV", kBtnBase, kBtnHover, 14)) {
         invScroll_ = std::max(0, invScroll_ - 1);
     }
@@ -459,7 +565,7 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
     DrawText("SETTINGS", px + 26, py + 18, 24, kGold);
-    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
         return MenuAction::ApplyGraphics;
     }
@@ -482,6 +588,11 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
 
     if (settingsTab_ == 0) {
         // Graphics
+        if (DrawButton({lx, y, lw, 38}, TextFormat("%s:  %s", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Language), lf::core::GetLanguageName(activeCfg_ ? activeCfg_->language : 0)),
+                       Color{32, 54, 68, 240}, Color{48, 82, 102, 255}, 15, kCyan)) {
+            cfg.language = (cfg.language + 1) % lf::core::kLangCount;
+        }
+        y += 44;
         if (DrawButton({lx, y, lw, 40}, TextFormat("GRAPHICS PRESET:  %s  (click to cycle)", cfg.GetPresetName()), kBtnBase, kBtnHover, 16)) {
             cfg.ApplyPreset((cfg.graphicsPreset + 1) % 5);
             ret = MenuAction::ApplyGraphics;
@@ -588,7 +699,7 @@ MenuAction MenuScreen::DrawStatsPage(const lf::core::PlayerProfile& profile, con
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
     DrawText("CAREER STATS & ACHIEVEMENTS", px + 26, py + 18, 22, kGold);
-    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "BACK", kBtnBase, kBtnHover, 16)) {
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
 

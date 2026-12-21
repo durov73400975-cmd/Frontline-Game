@@ -16,6 +16,7 @@ enum class MenuAction {
     None,
     StartOrResume,
     CycleMode,
+    CycleFaction,
     SelectMap,
     ToggleOnline,
     ReturnToLobby,
@@ -62,6 +63,7 @@ private:
     int invScroll_ = 0;
     int settingsTab_ = 0;       // 0=Graphics, 1=Audio, 2=Controls, 3=HUD
     std::string pendingMapId_;
+    lf::core::GameConfig* activeCfg_ = nullptr;
 };
 
 } // namespace lf::ui

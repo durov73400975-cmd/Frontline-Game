@@ -24,6 +24,7 @@ struct WorldBox {
     bool isFoliage = false;     // scaled by foliageDensity setting
     bool isReconstruction = true;
     bool scorched = false; // true = procedural reconstruction, false = photo-referenced landmark
+    bool explosive = false; // true = fuel pumps / gas tanks trigger chain-reaction blast!
 };
 
 struct LandmarkMarker {
@@ -161,7 +162,11 @@ public:
     const std::vector<RiverSegment>& GetRivers() const { return rivers_; }
     const std::vector<LandmarkMarker>& GetLandmarks() const { return landmarks_; }
     const Model& GetModel() const { return terrainModel_; }
+    Vector3 GetMeshOrigin() const { return meshOrigin_; }
+    Color GetOuterGroundColor() const;
     bool HasGraphics() const { return hasGraphics_; }
+    void AddRubblePile(float x, float z, float radius, int count, int seed);
+    void AddWreckedCar(float x, float z, bool alongX);
 
 private:
     void GenerateLayout();
@@ -182,12 +187,13 @@ private:
     void AddCoolingTower(float x, float z, float radius, float height);
     void AddBridge(float cx, float cz, float w, float d, bool alongX);
     void AddTree(float x, float z, float scale, bool autumnal, bool burnt);
+    void AddRoadNetTunnel(float x, float z, float length, float width, bool alongX);
+    void AddVillage(const char* name, float cx, float cz, int houses, int& gid);
+    void AddRoadsideForest(float x0, float z0, float x1, float z1, float offset, int count, int seed);
     void AddGrassCluster(float x, float z, float scale);
-    void AddRubblePile(float x, float z, float radius, int count, int seed);
     void AddBarricade(float x, float z, float yaw, bool concrete);
     void AddTrenchLine(float x1, float z1, float x2, float z2);
     void AddStreetLamp(float x, float z);
-    void AddWreckedCar(float x, float z, bool alongX);
     void AddContainer(float x, float z, float w, float h, float d, Color col);
     void AddBusStop(float x, float z, bool alongX);
     void AddDumpster(float x, float z, Color col);
@@ -201,7 +207,8 @@ private:
     Color SampleTerrainColor(float x, float z, float h) const;
 
     std::string mapId_;
-    float halfSize_ = 1600.0f;
+    float halfSize_ = 3200.0f;
+    Vector3 meshOrigin_{};
     float waterLevel_ = -1.6f;
 
     std::vector<Lake> lakes_;

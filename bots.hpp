@@ -21,16 +21,34 @@ enum class Team {
     Enemy = 1
 };
 
+enum class BotState : int {
+    Patrol = 0,
+    Advance = 1,
+    Flank = 2,
+    Engage = 3,
+    Retreat = 4
+};
+
 struct Bot {
     int id = 0;
     Team team = Team::Enemy;
+    BotState state = BotState::Advance;
     Vector3 pos{};
+    Vector3 vel{};
+    Vector3 lastSeenPos{};
+    bool hasLastSeen = false;
+    float lastSeenTimer = 0.0f;
     float yaw = 0.0f;
+    float targetYaw = 0.0f;
+    float walkPhase = 0.0f;
     float hp = 100.0f;
     float maxHp = 100.0f;
     float fireCooldown = 0.6f;
+    float burstTimer = 0.0f;
+    int burstShots = 0;
     float strafeTimer = 1.5f;
     float strafeSign = 1.0f;
+    float stateTimer = 0.0f;
     float hitFlash = 0.0f;
     float respawnTimer = 0.0f;
     bool alive = true;

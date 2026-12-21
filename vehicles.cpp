@@ -7,6 +7,34 @@
 
 namespace lf::gameplay {
 
+const std::vector<DroneModelDef>& GetDroneCatalog() {
+    static const std::vector<DroneModelDef> kCatalog = {
+        {"scout_mini",   "Scout Mini (Obs)",   0,    24.0f,  460.0f, 1.00f, false, false, Color{34, 38, 42, 255}},
+        {"cinewhoop_hd", "CineWhoop HD",       450,  20.0f,  580.0f, 0.85f, true,  false, Color{48, 62, 54, 255}},
+        {"long_range",   "Long-Range Recon",   1100, 30.0f, 1100.0f, 0.55f, false, false, Color{58, 54, 44, 255}},
+        {"thermal_obs",  "Thermal Observer",   2200, 26.0f, 1600.0f, 0.45f, true,  true,  Color{40, 48, 60, 255}}
+    };
+    return kCatalog;
+}
+
+const DroneModelDef& GetDroneModelById(const std::string& id) {
+    const auto& cat = GetDroneCatalog();
+    for (const auto& d : cat) if (id == d.id) return d;
+    return cat[0];
+}
+
+void VehicleSystem::ApplyDroneModel(const std::string& modelId) {
+    const auto& def = GetDroneModelById(modelId);
+    drone_.modelId = def.id;
+    drone_.modelName = def.name;
+    drone_.maxSpeed = def.maxSpeed;
+    drone_.maxRange = def.maxRange;
+    drone_.batteryDrainMul = def.batteryDrainMul;
+    drone_.hasPropGuards = def.hasPropGuards;
+    drone_.hasThermalFilter = def.hasThermalFilter;
+    drone_.frameColor = def.frameColor;
+}
+
 void VehicleSystem::SetupSeats(Vehicle& v) {
     v.seats.clear();
     switch (v.type) {
@@ -41,7 +69,7 @@ void VehicleSystem::SetupSeats(Vehicle& v) {
     }
 }
 
-void VehicleSystem::SpawnDefaults(const lf::world::Terrain& terrain) {
+void VehicleSystem::SpawnDefaults(const lf::world::Terrain& terrain, int faction) {
     vehicles_.clear();
     blasts_.clear();
     activeVehicleIdx_ = -1;
@@ -74,12 +102,33 @@ void VehicleSystem::SpawnDefaults(const lf::world::Terrain& terrain) {
         vehicles_.push_back(v);
     };
 
-    addVeh(VehicleType::Btr,         "BTR-80",       -12.0f, 24.0f, 0.0f, 17.5f, 13600.0f, 118000.0f, 145000.0f, 1.35f, {2.8f, 2.2f, 6.8f}, Color{68, 84, 58, 255},  520.0f, true,  false, true);
-    addVeh(VehicleType::Jeep,        "SUV 4x4",       12.0f, 24.0f, 0.0f, 25.0f, 2150.0f,   28000.0f,  36000.0f, 2.05f, {2.1f, 1.7f, 4.3f}, Color{98, 102, 72, 255}, 240.0f, false, false, false);
-    addVeh(VehicleType::Quad,        "Quad ATV",      19.0f, 28.0f, 0.0f, 28.5f,  420.0f,    8500.0f,  11000.0f, 2.75f, {1.25f, 1.15f, 2.2f}, Color{84, 78, 62, 255}, 120.0f, false, false, false);
-    addVeh(VehicleType::ShahedTruck, "Truck 6x6",    -22.0f, 34.0f, 0.3f, 16.5f, 8900.0f,   76000.0f,  98000.0f, 1.15f, {2.6f, 2.9f, 7.4f}, Color{78, 82, 72, 255},  360.0f, false, false, false);
-    addVeh(VehicleType::TankT72,     "T-72 Tank",    -28.0f, 14.0f, 0.0f, 14.5f, 41500.0f, 255000.0f, 320000.0f, 0.98f, {3.5f, 2.3f, 7.4f}, Color{62, 74, 52, 255},  980.0f, true,  true,  true);
-    addVeh(VehicleType::Bmp2,        "BMP-2",         28.0f, 16.0f, 0.0f, 18.5f, 14300.0f, 128000.0f, 160000.0f, 1.48f, {3.1f, 2.1f, 6.7f}, Color{74, 82, 60, 255},  620.0f, true,  true,  true);
+    int f = faction % 3;
+    if (f < 0) f = 0;
+    if (f == 0) {
+        // ЗСУ (AFU): сучасний автопарк і бронетехніка
+        addVeh(VehicleType::Btr,         "BTR-4E",        -12.0f, 24.0f, 0.0f, 19.5f, 17500.0f, 142000.0f, 175000.0f, 1.42f, {2.9f, 2.3f, 7.2f}, Color{84, 96, 62, 255},  620.0f, true,  false, true);
+        addVeh(VehicleType::Jeep,        "HMMWV M1151",    12.0f, 24.0f, 0.0f, 26.5f,  2900.0f,  36000.0f,  46000.0f, 2.10f, {2.2f, 1.85f, 4.6f}, Color{138, 128, 92, 255}, 340.0f, false, false, true);
+        addVeh(VehicleType::Quad,        "Tactical Buggy", 19.0f, 28.0f, 0.0f, 30.0f,   480.0f,  10200.0f,  13000.0f, 2.85f, {1.35f, 1.2f, 2.4f}, Color{96, 102, 74, 255},  140.0f, false, false, false);
+        addVeh(VehicleType::ShahedTruck, "Kozak-2M",      -22.0f, 34.0f, 0.3f, 21.0f, 12000.0f,  98000.0f, 125000.0f, 1.32f, {2.55f, 2.75f, 6.4f}, Color{92, 100, 68, 255},  520.0f, false, false, true);
+        addVeh(VehicleType::TankT72,     "T-64BV",        -28.0f, 14.0f, 0.0f, 15.8f, 42400.0f, 275000.0f, 340000.0f, 1.05f, {3.5f, 2.25f, 7.3f}, Color{72, 86, 56, 255}, 1050.0f, true,  true,  true);
+        addVeh(VehicleType::Bmp2,        "BMP-2 ZSU",      28.0f, 16.0f, 0.0f, 19.0f, 14300.0f, 132000.0f, 165000.0f, 1.50f, {3.1f, 2.1f, 6.7f}, Color{80, 92, 60, 255},  640.0f, true,  true,  true);
+    } else if (f == 1) {
+        // АТО (ATO 2014): класична техніка та волонтерський транспорт
+        addVeh(VehicleType::Btr,         "BTR-80 ATO",    -12.0f, 24.0f, 0.0f, 18.0f, 13600.0f, 118000.0f, 145000.0f, 1.36f, {2.8f, 2.2f, 6.8f}, Color{78, 88, 60, 255},  520.0f, true,  false, true);
+        addVeh(VehicleType::Jeep,        "UAZ-469 ATO",    12.0f, 24.0f, 0.0f, 23.0f,  1750.0f,  23000.0f,  31000.0f, 2.15f, {1.95f, 1.75f, 4.1f}, Color{102, 108, 70, 255}, 210.0f, false, false, false);
+        addVeh(VehicleType::Quad,        "Vol. Pickup",    19.0f, 28.0f, 0.0f, 27.5f,  1450.0f,  21000.0f,  27000.0f, 2.40f, {1.85f, 1.55f, 4.4f}, Color{112, 110, 92, 255}, 190.0f, false, false, false);
+        addVeh(VehicleType::ShahedTruck, "KrAZ Spartan",  -22.0f, 34.0f, 0.3f, 19.5f,  8800.0f,  82000.0f, 105000.0f, 1.28f, {2.5f, 2.65f, 6.2f}, Color{86, 94, 62, 255},  450.0f, false, false, true);
+        addVeh(VehicleType::TankT72,     "T-64B ATO",     -28.0f, 14.0f, 0.0f, 14.8f, 41500.0f, 255000.0f, 320000.0f, 0.98f, {3.5f, 2.25f, 7.3f}, Color{68, 82, 54, 255},  960.0f, true,  true,  true);
+        addVeh(VehicleType::Bmp2,        "BMP-1 ATO",      28.0f, 16.0f, 0.0f, 17.8f, 13200.0f, 120000.0f, 150000.0f, 1.44f, {3.05f, 2.05f, 6.7f}, Color{82, 84, 58, 255},  560.0f, true,  true,  true);
+    } else {
+        // РФ (RF): окремий парк техніки з власним камуфляжем і ТТХ
+        addVeh(VehicleType::Btr,         "BTR-82A",       -12.0f, 24.0f, 0.0f, 18.8f, 15400.0f, 130000.0f, 160000.0f, 1.38f, {2.85f, 2.25f, 7.0f}, Color{56, 68, 52, 255},  580.0f, true,  false, true);
+        addVeh(VehicleType::Jeep,        "Tigr-M",         12.0f, 24.0f, 0.0f, 25.5f,  7200.0f,  68000.0f,  86000.0f, 1.85f, {2.35f, 2.15f, 5.2f}, Color{60, 68, 58, 255},  410.0f, false, false, true);
+        addVeh(VehicleType::Quad,        "Desertcross",    19.0f, 28.0f, 0.0f, 29.0f,   560.0f,  10500.0f,  13500.0f, 2.75f, {1.4f, 1.25f, 2.5f}, Color{66, 68, 58, 255},  130.0f, false, false, false);
+        addVeh(VehicleType::ShahedTruck, "KamAZ 6x6",     -22.0f, 34.0f, 0.3f, 16.5f, 10200.0f,  82000.0f, 106000.0f, 1.12f, {2.6f, 2.95f, 7.6f}, Color{58, 64, 54, 255},  390.0f, false, false, false);
+        addVeh(VehicleType::TankT72,     "T-72B3",        -28.0f, 14.0f, 0.0f, 14.5f, 44500.0f, 265000.0f, 330000.0f, 0.96f, {3.6f, 2.3f, 7.5f}, Color{52, 62, 48, 255}, 1020.0f, true,  true,  true);
+        addVeh(VehicleType::Bmp2,        "BMP-3",          28.0f, 16.0f, 0.0f, 19.2f, 18700.0f, 152000.0f, 188000.0f, 1.52f, {3.2f, 2.2f, 7.1f}, Color{54, 66, 52, 255},  680.0f, true,  true,  true);
+    }
 
     vehicleCamera_.up = {0.0f, 1.0f, 0.0f};
     vehicleCamera_.fovy = 72.0f;
@@ -400,8 +449,30 @@ void VehicleSystem::Update(float dt,
             v.vel.x += (desiredVel.x - v.vel.x) * std::min(1.0f, dt * lateralFollow);
             v.vel.z += (desiredVel.z - v.vel.z) * std::min(1.0f, dt * lateralFollow);
 
+            float oldX = v.pos.x;
+            float oldZ = v.pos.z;
             v.pos.x += v.vel.x * dt;
             v.pos.z += v.vel.z * dt;
+
+            // Solid collision against tree trunks, buildings & non-foliage walls (cannot drive through trees!)
+            float colRad = std::max(v.size.x, v.size.z) * 0.36f;
+            for (const auto& box : terrain.GetBoxes()) {
+                if (box.destroyed || box.decor || box.isFoliage || box.isRoof) continue;
+                float boxTop = box.center.y + box.size.y * 0.5f;
+                float boxBot = box.center.y - box.size.y * 0.5f;
+                if (boxTop < v.pos.y + 0.35f || boxBot > v.pos.y + v.size.y) continue;
+                float dx = std::fabs(v.pos.x - box.center.x);
+                float dz = std::fabs(v.pos.z - box.center.z);
+                if (dx < box.size.x * 0.5f + colRad && dz < box.size.z * 0.5f + colRad) {
+                    // Bounce back & dampen speed + subtle suspension jolt
+                    v.pos.x = oldX;
+                    v.pos.z = oldZ;
+                    v.suspVel += std::min(6.0f, std::fabs(v.speed) * 0.35f);
+                    v.speed *= -0.22f;
+                    v.vel = {0.0f, 0.0f, 0.0f};
+                    break;
+                }
+            }
 
             float limit = terrain.GetHalfSize() - 18.0f;
             v.pos.x = std::clamp(v.pos.x, -limit, limit);
@@ -573,7 +644,7 @@ void VehicleSystem::Update(float dt,
             drone_.propSpin += dt * (28.0f + speedNorm * 42.0f);
 
             // Battery drain & realistic RSSI signal attenuation
-            drone_.battery = std::max(0.0f, drone_.battery - dt * (0.45f + speedNorm * 0.65f));
+            drone_.battery = std::max(0.0f, drone_.battery - dt * (0.45f + speedNorm * 0.65f) * drone_.batteryDrainMul);
             drone_.distFromOperator = Vector3Distance(drone_.pos, player.GetPosition());
             float distFactor = 1.0f - (drone_.distFromOperator / drone_.maxRange);
             float altBonus = std::clamp((drone_.pos.y - groundH) / 60.0f, 0.0f, 0.14f);

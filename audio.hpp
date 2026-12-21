@@ -11,14 +11,17 @@ public:
     void SetVolume(float masterVolume);
 
     void PlayGunshot(float pitchScale = 1.0f);
+    void PlayWeaponShot(int categoryIdx); // 0=AR, 1=SMG, 2=SG, 3=Sniper, 4=LMG, 5=Pistol, 6=Heavy
     void PlayGunshotAt(Vector3 source, Vector3 listener, float pitchScale = 1.0f, bool echo = false);
     void PlayHit(bool headshot);
     void PlayReload();
     void PlayExplosion();
     void PlayExplosionAt(Vector3 source, Vector3 listener);
-    void PlayEngineLoop(float rpmNorm, bool isHeavy, float volumeScale = 1.0f);
+    void PlayEngineLoop(float rpmNorm, int engineClass, float volumeScale = 1.0f); // 0=light, 1=mid, 2=heavy
+    void PlayHorn();
     void PlayDroneHum(float throttle);
     void PlayBeaconPing();
+    void PlayAmbient(float intensity);
 
 private:
     Sound MakeNoiseBurst(float durationSec, float cutoffAlpha, float gain, float decayPow);
@@ -28,14 +31,17 @@ private:
     bool ready_ = false;
     float masterVolume_ = 0.8f;
     Sound shotSound_{};
+    Sound shotSounds_[7]{};
     Sound hitSound_{};
     Sound headshotSound_{};
     Sound reloadSound_{};
     Sound explosionSound_{};
-    Sound engineLightSound_{};
-    Sound engineHeavySound_{};
+    Sound engineSounds_[3]{};
+    Sound hornSound_{};
     Sound droneHumSound_{};
     Sound beaconSound_{};
+    Sound ambientSound_{};
+    float ambientTimer_ = 0.0f;
     float engineTimer_ = 0.0f;
     float droneHumTimer_ = 0.0f;
 };
