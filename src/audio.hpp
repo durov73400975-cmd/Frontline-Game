@@ -24,6 +24,16 @@ public:
     void PlayAmbient(float intensity);
     // Surface-specific footsteps: 0=Asphalt, 1=Dirt, 2=Grass, 3=Mud, 4=Water, 5=Rubble
     void PlayFootstep(int surfaceType, float intensity = 1.0f, float pitchScale = 1.0f);
+    // v26 civilian vehicle audio cues
+    void PlayTireScreech(float intensity, bool isWet);
+    void PlaySuspensionThud(float intensity);
+    void PlayDoorToggle(bool open);
+    void PlayGearShift();
+    // v27 menu ambient music & UI feedback sounds
+    void PlayMenuAmbient(float volumeScale = 1.0f);
+    void PlayUiHover();
+    void PlayUiClick();
+    void PlayUiBack();
 
 private:
     Sound MakeNoiseBurst(float durationSec, float cutoffAlpha, float gain, float decayPow);
@@ -44,6 +54,18 @@ private:
     Sound beaconSound_{};
     Sound ambientSound_{};
     Sound footstepSounds_[6]{};
+    Sound tireScreechSound_{};
+    Sound suspensionThudSound_{};
+    Sound doorToggleSound_{};
+    Sound gearShiftSound_{};
+    Sound menuAmbientSound_{};
+    Sound uiHoverSound_{};
+    Sound uiClickSound_{};
+    Sound uiBackSound_{};
+    float menuAmbientTimer_ = 0.0f;
+    float uiHoverTimer_ = 0.0f;
+    float tireTimer_ = 0.0f;
+    float suspTimer_ = 0.0f;
     float ambientTimer_ = 0.0f;
     float engineTimer_ = 0.0f;
     float droneHumTimer_ = 0.0f;

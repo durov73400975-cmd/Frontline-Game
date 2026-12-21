@@ -1,105 +1,264 @@
 {
-  "version": "2.0",
+  "version": "7.0",
   "models": [
     {
-      "file": "assets/models/world/vehicles/sedan.glb",
-      "bytes": 67620,
-      "verts": 1072,
-      "tris": 744
+      "file": "assets/models/world/buildings/cooling_tower.glb",
+      "bytes": 23032,
+      "verts": 582,
+      "tris": 288,
+      "drawCalls": 3
     },
     {
-      "file": "assets/models/world/vehicles/city_bus.glb",
-      "bytes": 62520,
-      "verts": 1000,
-      "tris": 692
+      "file": "assets/models/world/buildings/factory_hall.glb",
+      "bytes": 17864,
+      "verts": 386,
+      "tris": 192,
+      "drawCalls": 5
     },
     {
-      "file": "assets/models/world/vehicles/cargo_truck.glb",
-      "bytes": 57568,
-      "verts": 940,
-      "tris": 672
+      "file": "assets/models/world/buildings/fire_station.glb",
+      "bytes": 20352,
+      "verts": 456,
+      "tris": 228,
+      "drawCalls": 5
     },
     {
-      "file": "assets/models/world/vehicles/train_car.glb",
-      "bytes": 75460,
-      "verts": 1232,
-      "tris": 896
+      "file": "assets/models/world/buildings/garage_row.glb",
+      "bytes": 20372,
+      "verts": 456,
+      "tris": 228,
+      "drawCalls": 5
     },
     {
-      "file": "assets/models/world/props/street_lamp.glb",
-      "bytes": 13196,
-      "verts": 204,
-      "tris": 160
+      "file": "assets/models/world/buildings/gas_station.glb",
+      "bytes": 28716,
+      "verts": 672,
+      "tris": 336,
+      "drawCalls": 6
     },
     {
-      "file": "assets/models/world/props/bus_stop.glb",
-      "bytes": 27444,
-      "verts": 408,
-      "tris": 232
-    },
-    {
-      "file": "assets/models/world/props/tree_pine.glb",
-      "bytes": 18952,
-      "verts": 312,
-      "tris": 284
-    },
-    {
-      "file": "assets/models/world/props/tree_oak.glb",
-      "bytes": 35072,
-      "verts": 574,
-      "tris": 674
-    },
-    {
-      "file": "assets/models/world/props/bench.glb",
-      "bytes": 25724,
-      "verts": 384,
-      "tris": 192
-    },
-    {
-      "file": "assets/models/world/props/port_crane.glb",
-      "bytes": 47056,
-      "verts": 616,
-      "tris": 308
-    },
-    {
-      "file": "assets/models/world/buildings/panel_house.glb",
-      "bytes": 316832,
-      "verts": 4776,
-      "tris": 2388
-    },
-    {
-      "file": "assets/models/world/buildings/private_house.glb",
-      "bytes": 60732,
-      "verts": 906,
-      "tris": 450
-    },
-    {
-      "file": "assets/models/world/buildings/shop.glb",
-      "bytes": 38844,
-      "verts": 576,
-      "tris": 288
-    },
-    {
-      "file": "assets/models/world/buildings/school.glb",
-      "bytes": 201168,
-      "verts": 3056,
-      "tris": 1600
+      "file": "assets/models/world/buildings/grain_elevator.glb",
+      "bytes": 18804,
+      "verts": 460,
+      "tris": 228,
+      "drawCalls": 3
     },
     {
       "file": "assets/models/world/buildings/hospital.glb",
-      "bytes": 230864,
-      "verts": 3480,
-      "tris": 1740
+      "bytes": 135620,
+      "verts": 3696,
+      "tris": 1848,
+      "drawCalls": 7
+    },
+    {
+      "file": "assets/models/world/buildings/khrushchevka_5f.glb",
+      "bytes": 198508,
+      "verts": 5520,
+      "tris": 2760,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/buildings/modern_tower_12f.glb",
+      "bytes": 115332,
+      "verts": 3168,
+      "tris": 1584,
+      "drawCalls": 5
+    },
+    {
+      "file": "assets/models/world/buildings/panel_house.glb",
+      "bytes": 208684,
+      "verts": 5760,
+      "tris": 2880,
+      "drawCalls": 8
+    },
+    {
+      "file": "assets/models/world/buildings/private_house.glb",
+      "bytes": 48864,
+      "verts": 1194,
+      "tris": 594,
+      "drawCalls": 8
+    },
+    {
+      "file": "assets/models/world/buildings/school.glb",
+      "bytes": 121956,
+      "verts": 3296,
+      "tris": 1720,
+      "drawCalls": 7
+    },
+    {
+      "file": "assets/models/world/buildings/shop.glb",
+      "bytes": 35564,
+      "verts": 816,
+      "tris": 408,
+      "drawCalls": 8
+    },
+    {
+      "file": "assets/models/world/buildings/supermarket.glb",
+      "bytes": 21184,
+      "verts": 456,
+      "tris": 228,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/buildings/warehouse_depot.glb",
+      "bytes": 22052,
+      "verts": 504,
+      "tris": 252,
+      "drawCalls": 5
+    },
+    {
+      "file": "assets/models/world/props/bench.glb",
+      "bytes": 15456,
+      "verts": 384,
+      "tris": 192,
+      "drawCalls": 2
+    },
+    {
+      "file": "assets/models/world/props/bus_stop.glb",
+      "bytes": 19044,
+      "verts": 408,
+      "tris": 232,
+      "drawCalls": 5
+    },
+    {
+      "file": "assets/models/world/props/bush_cluster.glb",
+      "bytes": 9920,
+      "verts": 189,
+      "tris": 186,
+      "drawCalls": 3
+    },
+    {
+      "file": "assets/models/world/props/port_crane.glb",
+      "bytes": 26192,
+      "verts": 616,
+      "tris": 308,
+      "drawCalls": 5
+    },
+    {
+      "file": "assets/models/world/props/rock_boulder.glb",
+      "bytes": 5292,
+      "verts": 96,
+      "tris": 48,
+      "drawCalls": 2
+    },
+    {
+      "file": "assets/models/world/props/street_lamp.glb",
+      "bytes": 10416,
+      "verts": 204,
+      "tris": 160,
+      "drawCalls": 3
+    },
+    {
+      "file": "assets/models/world/props/tree_birch.glb",
+      "bytes": 18868,
+      "verts": 414,
+      "tris": 330,
+      "drawCalls": 4
+    },
+    {
+      "file": "assets/models/world/props/tree_oak.glb",
+      "bytes": 26164,
+      "verts": 574,
+      "tris": 674,
+      "drawCalls": 4
+    },
+    {
+      "file": "assets/models/world/props/tree_pine.glb",
+      "bytes": 15408,
+      "verts": 312,
+      "tris": 284,
+      "drawCalls": 4
+    },
+    {
+      "file": "assets/models/world/props/tree_poplar.glb",
+      "bytes": 11788,
+      "verts": 234,
+      "tris": 250,
+      "drawCalls": 3
+    },
+    {
+      "file": "assets/models/world/vehicles/cargo_truck.glb",
+      "bytes": 41316,
+      "verts": 940,
+      "tris": 672,
+      "drawCalls": 8
+    },
+    {
+      "file": "assets/models/world/vehicles/city_bus.glb",
+      "bytes": 45184,
+      "verts": 1000,
+      "tris": 692,
+      "drawCalls": 10
+    },
+    {
+      "file": "assets/models/world/vehicles/sedan.glb",
+      "bytes": 46028,
+      "verts": 1072,
+      "tris": 744,
+      "drawCalls": 8
+    },
+    {
+      "file": "assets/models/world/vehicles/train_car.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/vehicles/suv_4x4.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/vehicles/pickup_truck.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/vehicles/minibus_van.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/vehicles/fire_truck.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/vehicles/ambulance_van.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/vehicles/excavator_tracked.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/vehicles/tractor_agri.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
+    },
+    {
+      "file": "assets/models/world/vehicles/dump_truck.glb",
+      "bytes": 50224,
+      "verts": 1232,
+      "tris": 896,
+      "drawCalls": 6
     }
-  ],
-  "textures": [
-    "concrete_panel: albedo/normal/roughness (512x512)",
-    "brick_wall: albedo/normal/roughness (512x512)",
-    "asphalt_road: albedo/normal/roughness (512x512)",
-    "sidewalk_tile: albedo/normal/roughness (512x512)",
-    "roof_slate: albedo/normal/roughness (512x512)",
-    "grass_field: albedo/normal/roughness (512x512)",
-    "plaster_wall: albedo/normal/roughness (512x512)",
-    "metal_industrial: albedo/normal/roughness (512x512)"
   ]
 }

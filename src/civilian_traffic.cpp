@@ -61,6 +61,13 @@ void CivilianTrafficSystem::BuildForRegion(const std::string& mapId,
             18.0f, Color{186, 86, 78, 255}, getHeight));
         // Port rail cargo train
         agents_.push_back(MakeTrainAgent({{-320, 86}, {320, 86}}, 10.5f, 4, getHeight));
+        // v21: coastal SUV patrol & ambulance shuttle
+        agents_.push_back(MakeRoadAgent(WorldModelType::Suv4x4,
+            {{-260, -180}, {460, -180}, {460, 220}, {-260, 220}},
+            14.2f, WHITE, getHeight));
+        agents_.push_back(MakeRoadAgent(WorldModelType::AmbulanceVan,
+            {{-120, -340}, {280, -340}, {280, 140}, {-120, 140}},
+            13.6f, WHITE, getHeight));
     } else if (mapId == "kharkiv") {
         // Freedom Square / main avenue ring
         agents_.push_back(MakeRoadAgent(WorldModelType::CityBus,
@@ -78,6 +85,13 @@ void CivilianTrafficSystem::BuildForRegion(const std::string& mapId,
             19.0f, Color{226, 226, 218, 255}, getHeight));
         // Kharkiv railway station passenger train
         agents_.push_back(MakeTrainAgent({{-420, 36}, {420, 36}}, 14.0f, 5, getHeight));
+        // v21: commuter minibus & fire engine response route
+        agents_.push_back(MakeRoadAgent(WorldModelType::MinibusVan,
+            {{-380, -140}, {520, -140}, {520, 180}, {-380, 180}},
+            12.8f, WHITE, getHeight));
+        agents_.push_back(MakeRoadAgent(WorldModelType::FireTruck,
+            {{240, -420}, {760, -420}, {760, 60}, {240, 60}},
+            11.8f, WHITE, getHeight));
     } else if (mapId == "donetsk") {
         // Wide boulevard loop
         agents_.push_back(MakeRoadAgent(WorldModelType::CityBus,
@@ -105,10 +119,45 @@ void CivilianTrafficSystem::BuildForRegion(const std::string& mapId,
         agents_.push_back(MakeRoadAgent(WorldModelType::CityBus,
             {{-620, 48}, {640, 48}, {640, -140}, {-620, -140}},
             10.8f, Color{236, 208, 118, 255}, getHeight));
+        // Azov port cargo shuttle & coastal promenade sedan
+        agents_.push_back(MakeRoadAgent(WorldModelType::CargoTruck,
+            {{-520, 5540}, {520, 5540}, {520, 5600}, {-520, 5600}},
+            9.2f, Color{198, 206, 196, 255}, getHeight));
+        agents_.push_back(MakeRoadAgent(WorldModelType::Sedan,
+            {{-380, 5500}, {420, 5500}, {420, 5450}, {-380, 5450}},
+            14.2f, Color{228, 214, 178, 255}, getHeight));
     } else if (mapId == "kharkiv") {
         agents_.push_back(MakeRoadAgent(WorldModelType::CargoTruck,
             {{120, -160}, {1800, -40}, {3200, 120}, {1800, -10}},
             11.5f, Color{182, 194, 212, 255}, getHeight));
+        // Saltivka residential avenue bus & KhTZ SE industrial shuttle
+        agents_.push_back(MakeRoadAgent(WorldModelType::CityBus,
+            {{420, -340}, {1280, -340}, {1280, 120}, {420, 120}},
+            11.4f, Color{222, 230, 238, 255}, getHeight));
+        agents_.push_back(MakeRoadAgent(WorldModelType::CargoTruck,
+            {{920, 620}, {2100, 620}, {2100, 1220}, {920, 1220}},
+            9.6f, Color{178, 188, 172, 255}, getHeight));
+        agents_.push_back(MakeRoadAgent(WorldModelType::Sedan,
+            {{-480, -220}, {340, -220}, {340, 260}, {-480, 260}},
+            15.8f, Color{168, 92, 86, 255}, getHeight));
+    } else if (mapId == "donetsk") {
+        // Kalmius embankment sedan, metallurgical belt truck & secondary city bus
+        agents_.push_back(MakeRoadAgent(WorldModelType::Sedan,
+            {{320, -420}, {320, 460}, {390, 460}, {390, -420}},
+            15.4f, Color{186, 206, 224, 255}, getHeight));
+        agents_.push_back(MakeRoadAgent(WorldModelType::CargoTruck,
+            {{-1180, 360}, {-620, 360}, {-620, 980}, {-1180, 980}},
+            9.1f, Color{172, 176, 182, 255}, getHeight));
+        agents_.push_back(MakeRoadAgent(WorldModelType::CityBus,
+            {{-340, -280}, {480, -280}, {480, 220}, {-340, 220}},
+            11.0f, Color{236, 208, 118, 255}, getHeight));
+        // v21: pickup utility route & heavy industrial dump truck
+        agents_.push_back(MakeRoadAgent(WorldModelType::PickupTruck,
+            {{-220, -360}, {440, -360}, {440, 160}, {-220, 160}},
+            14.4f, WHITE, getHeight));
+        agents_.push_back(MakeRoadAgent(WorldModelType::DumpTruck,
+            {{-920, 260}, {-340, 260}, {-340, 780}, {-920, 780}},
+            9.2f, WHITE, getHeight));
     }
 }
 

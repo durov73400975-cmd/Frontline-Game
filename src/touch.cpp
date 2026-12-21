@@ -20,7 +20,7 @@ constexpr int kFire = -1;   // ліва кнопка миші
 constexpr int kEdit = -2;
 constexpr int kJoy = 1000, kLook = 1001, kNone = 1002;
 
-struct Button { const char* label; int key; float x, y, r; bool down, prev; };
+struct Button { const char* label; int key; float x, y, r; bool down = false, prev = false; };
 
 // x, y — частки екрана; r — частка висоти
 const std::vector<Button> kDefaults = {

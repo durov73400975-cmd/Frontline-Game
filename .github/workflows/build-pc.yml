@@ -24,8 +24,13 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path assets) {
-            Copy-Item -Recurse -Force assets build/Release/assets
+            New-Item -ItemType Directory -Force -Path build/Release/assets | Out-Null
+            Copy-Item -Recurse -Force assets/* build/Release/assets/
           }
+          Test-Path build/Release/LiniaFronta.exe
+          Test-Path build/Release/assets/world_chunks/berdyansk
+          Test-Path build/Release/assets/world_chunks/kharkiv
+          Test-Path build/Release/assets/world_chunks/donetsk
           Get-ChildItem build/Release
 
       - name: Upload Windows artifact

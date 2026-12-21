@@ -1,0 +1,1516 @@
+{
+  "version": "25.0",
+  "propCount": 52,
+  "pbrTextureSets": 6,
+  "totalBytes": 1040752,
+  "totalTris": 10592,
+  "props": [
+    {
+      "id": "kettle",
+      "category": "household",
+      "file": "assets/models/props_v25/household/kettle.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "move",
+        "use"
+      ],
+      "bytes": 28752,
+      "verts": 435,
+      "tris": 372,
+      "drawCalls": 14,
+      "size": [
+        0.27,
+        0.237,
+        0.191
+      ],
+      "bboxMin": [
+        -0.136,
+        0.0,
+        -0.095
+      ],
+      "bboxMax": [
+        0.134,
+        0.237,
+        0.096
+      ]
+    },
+    {
+      "id": "pot_pan_set",
+      "category": "household",
+      "file": "assets/models/props_v25/household/pot_pan_set.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 22444,
+      "verts": 380,
+      "tris": 328,
+      "drawCalls": 8,
+      "size": [
+        0.724,
+        0.183,
+        0.28
+      ],
+      "bboxMin": [
+        -0.283,
+        0.0,
+        -0.12
+      ],
+      "bboxMax": [
+        0.442,
+        0.183,
+        0.16
+      ]
+    },
+    {
+      "id": "dinner_plates",
+      "category": "household",
+      "file": "assets/models/props_v25/household/dinner_plates.glb",
+      "material": "plastic_matte",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 32828,
+      "verts": 604,
+      "tris": 568,
+      "drawCalls": 9,
+      "size": [
+        0.454,
+        0.075,
+        0.252
+      ],
+      "bboxMin": [
+        -0.206,
+        0.0,
+        -0.126
+      ],
+      "bboxMax": [
+        0.248,
+        0.075,
+        0.126
+      ]
+    },
+    {
+      "id": "mug_cup",
+      "category": "household",
+      "file": "assets/models/props_v25/household/mug_cup.glb",
+      "material": "plastic_matte",
+      "interactive": [
+        "inspect",
+        "move",
+        "use"
+      ],
+      "bytes": 17560,
+      "verts": 248,
+      "tris": 176,
+      "drawCalls": 10,
+      "size": [
+        0.113,
+        0.104,
+        0.082
+      ],
+      "bboxMin": [
+        -0.042,
+        0.0,
+        -0.041
+      ],
+      "bboxMax": [
+        0.071,
+        0.104,
+        0.041
+      ]
+    },
+    {
+      "id": "microwave",
+      "category": "household",
+      "file": "assets/models/props_v25/household/microwave.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "open",
+        "use"
+      ],
+      "bytes": 29232,
+      "verts": 432,
+      "tris": 272,
+      "drawCalls": 16,
+      "size": [
+        0.52,
+        0.32,
+        0.391
+      ],
+      "bboxMin": [
+        -0.26,
+        0.0,
+        -0.18
+      ],
+      "bboxMax": [
+        0.26,
+        0.32,
+        0.211
+      ]
+    },
+    {
+      "id": "fridge",
+      "category": "household",
+      "file": "assets/models/props_v25/household/fridge.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "open",
+        "use"
+      ],
+      "bytes": 20744,
+      "verts": 312,
+      "tris": 212,
+      "drawCalls": 11,
+      "size": [
+        0.7,
+        1.82,
+        0.749
+      ],
+      "bboxMin": [
+        -0.35,
+        0.0,
+        -0.34
+      ],
+      "bboxMax": [
+        0.35,
+        1.82,
+        0.409
+      ]
+    },
+    {
+      "id": "washing_machine",
+      "category": "household",
+      "file": "assets/models/props_v25/household/washing_machine.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "open",
+        "use"
+      ],
+      "bytes": 27488,
+      "verts": 444,
+      "tris": 368,
+      "drawCalls": 11,
+      "size": [
+        0.6,
+        0.85,
+        0.597
+      ],
+      "bboxMin": [
+        -0.3,
+        0.0,
+        -0.28
+      ],
+      "bboxMax": [
+        0.3,
+        0.85,
+        0.317
+      ]
+    },
+    {
+      "id": "toolbox",
+      "category": "household",
+      "file": "assets/models/props_v25/household/toolbox.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "open",
+        "move"
+      ],
+      "bytes": 11352,
+      "verts": 160,
+      "tris": 80,
+      "drawCalls": 7,
+      "size": [
+        0.485,
+        0.275,
+        0.236
+      ],
+      "bboxMin": [
+        -0.242,
+        0.0,
+        -0.113
+      ],
+      "bboxMax": [
+        0.242,
+        0.275,
+        0.123
+      ]
+    },
+    {
+      "id": "hammer_wrench",
+      "category": "household",
+      "file": "assets/models/props_v25/household/hammer_wrench.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "move",
+        "use"
+      ],
+      "bytes": 11860,
+      "verts": 176,
+      "tris": 124,
+      "drawCalls": 6,
+      "size": [
+        0.353,
+        0.034,
+        0.226
+      ],
+      "bboxMin": [
+        -0.24,
+        0.0,
+        -0.1
+      ],
+      "bboxMax": [
+        0.113,
+        0.034,
+        0.127
+      ]
+    },
+    {
+      "id": "floor_lamp",
+      "category": "household",
+      "file": "assets/models/props_v25/household/floor_lamp.glb",
+      "material": "fabric_weave",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 12692,
+      "verts": 209,
+      "tris": 232,
+      "drawCalls": 4,
+      "size": [
+        0.48,
+        1.71,
+        0.48
+      ],
+      "bboxMin": [
+        -0.24,
+        0.0,
+        -0.24
+      ],
+      "bboxMax": [
+        0.24,
+        1.71,
+        0.24
+      ]
+    },
+    {
+      "id": "smartphone",
+      "category": "electronics",
+      "file": "assets/models/props_v25/electronics/smartphone.glb",
+      "material": "glass_tinted",
+      "interactive": [
+        "inspect",
+        "move",
+        "use"
+      ],
+      "bytes": 8616,
+      "verts": 120,
+      "tris": 60,
+      "drawCalls": 5,
+      "size": [
+        0.076,
+        0.014,
+        0.158
+      ],
+      "bboxMin": [
+        -0.038,
+        0.0,
+        -0.079
+      ],
+      "bboxMax": [
+        0.038,
+        0.014,
+        0.079
+      ]
+    },
+    {
+      "id": "landline_phone",
+      "category": "electronics",
+      "file": "assets/models/props_v25/electronics/landline_phone.glb",
+      "material": "plastic_matte",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 27452,
+      "verts": 408,
+      "tris": 204,
+      "drawCalls": 17,
+      "size": [
+        0.18,
+        0.119,
+        0.225
+      ],
+      "bboxMin": [
+        -0.09,
+        0.0,
+        -0.113
+      ],
+      "bboxMax": [
+        0.09,
+        0.119,
+        0.113
+      ]
+    },
+    {
+      "id": "laptop",
+      "category": "electronics",
+      "file": "assets/models/props_v25/electronics/laptop.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "open",
+        "move",
+        "use"
+      ],
+      "bytes": 8724,
+      "verts": 120,
+      "tris": 60,
+      "drawCalls": 5,
+      "size": [
+        0.35,
+        0.243,
+        0.248
+      ],
+      "bboxMin": [
+        -0.175,
+        0.0,
+        -0.078
+      ],
+      "bboxMax": [
+        0.175,
+        0.243,
+        0.17
+      ]
+    },
+    {
+      "id": "desktop_monitor",
+      "category": "electronics",
+      "file": "assets/models/props_v25/electronics/desktop_monitor.glb",
+      "material": "plastic_matte",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 6912,
+      "verts": 96,
+      "tris": 48,
+      "drawCalls": 4,
+      "size": [
+        0.62,
+        0.474,
+        0.18
+      ],
+      "bboxMin": [
+        -0.31,
+        0.0,
+        -0.09
+      ],
+      "bboxMax": [
+        0.31,
+        0.474,
+        0.09
+      ]
+    },
+    {
+      "id": "crt_tv",
+      "category": "electronics",
+      "file": "assets/models/props_v25/electronics/crt_tv.glb",
+      "material": "plastic_matte",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 20268,
+      "verts": 304,
+      "tris": 224,
+      "drawCalls": 10,
+      "size": [
+        0.58,
+        0.712,
+        0.522
+      ],
+      "bboxMin": [
+        -0.29,
+        0.0,
+        -0.36
+      ],
+      "bboxMax": [
+        0.29,
+        0.712,
+        0.162
+      ]
+    },
+    {
+      "id": "flat_tv",
+      "category": "electronics",
+      "file": "assets/models/props_v25/electronics/flat_tv.glb",
+      "material": "glass_tinted",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 9072,
+      "verts": 112,
+      "tris": 56,
+      "drawCalls": 6,
+      "size": [
+        1.18,
+        0.722,
+        0.247
+      ],
+      "bboxMin": [
+        -0.59,
+        0.0,
+        -0.124
+      ],
+      "bboxMax": [
+        0.59,
+        0.722,
+        0.124
+      ]
+    },
+    {
+      "id": "radio_receiver",
+      "category": "electronics",
+      "file": "assets/models/props_v25/electronics/radio_receiver.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect",
+        "move",
+        "use"
+      ],
+      "bytes": 12744,
+      "verts": 192,
+      "tris": 140,
+      "drawCalls": 6,
+      "size": [
+        0.32,
+        0.417,
+        0.173
+      ],
+      "bboxMin": [
+        -0.16,
+        0.0,
+        -0.075
+      ],
+      "bboxMax": [
+        0.16,
+        0.417,
+        0.098
+      ]
+    },
+    {
+      "id": "dining_table",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/dining_table.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 10012,
+      "verts": 144,
+      "tris": 72,
+      "drawCalls": 6,
+      "size": [
+        1.65,
+        0.777,
+        0.9
+      ],
+      "bboxMin": [
+        -0.825,
+        0.0,
+        -0.45
+      ],
+      "bboxMax": [
+        0.825,
+        0.777,
+        0.45
+      ]
+    },
+    {
+      "id": "office_desk",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/office_desk.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect",
+        "open"
+      ],
+      "bytes": 16320,
+      "verts": 240,
+      "tris": 120,
+      "drawCalls": 10,
+      "size": [
+        1.5,
+        0.762,
+        0.76
+      ],
+      "bboxMin": [
+        -0.75,
+        0.0,
+        -0.38
+      ],
+      "bboxMax": [
+        0.75,
+        0.762,
+        0.38
+      ]
+    },
+    {
+      "id": "wooden_chair",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/wooden_chair.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 11388,
+      "verts": 168,
+      "tris": 84,
+      "drawCalls": 7,
+      "size": [
+        0.44,
+        0.92,
+        0.44
+      ],
+      "bboxMin": [
+        -0.22,
+        0.0,
+        -0.22
+      ],
+      "bboxMax": [
+        0.22,
+        0.92,
+        0.22
+      ]
+    },
+    {
+      "id": "office_chair",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/office_chair.glb",
+      "material": "fabric_weave",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 37488,
+      "verts": 544,
+      "tris": 360,
+      "drawCalls": 21,
+      "size": [
+        0.581,
+        1.061,
+        0.585
+      ],
+      "bboxMin": [
+        -0.29,
+        0.0,
+        -0.292
+      ],
+      "bboxMax": [
+        0.291,
+        1.061,
+        0.292
+      ]
+    },
+    {
+      "id": "wardrobe",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/wardrobe.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect",
+        "open"
+      ],
+      "bytes": 16260,
+      "verts": 246,
+      "tris": 252,
+      "drawCalls": 7,
+      "size": [
+        1.36,
+        1.988,
+        0.646
+      ],
+      "bboxMin": [
+        -0.68,
+        0.0,
+        -0.3
+      ],
+      "bboxMax": [
+        0.68,
+        1.988,
+        0.346
+      ]
+    },
+    {
+      "id": "sofa_3seat",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/sofa_3seat.glb",
+      "material": "fabric_weave",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 51320,
+      "verts": 768,
+      "tris": 384,
+      "drawCalls": 32,
+      "size": [
+        2.16,
+        0.95,
+        0.89
+      ],
+      "bboxMin": [
+        -1.08,
+        0.0,
+        -0.45
+      ],
+      "bboxMax": [
+        1.08,
+        0.95,
+        0.44
+      ]
+    },
+    {
+      "id": "armchair",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/armchair.glb",
+      "material": "fabric_weave",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 27576,
+      "verts": 408,
+      "tris": 204,
+      "drawCalls": 17,
+      "size": [
+        0.88,
+        0.94,
+        0.82
+      ],
+      "bboxMin": [
+        -0.44,
+        0.0,
+        -0.41
+      ],
+      "bboxMax": [
+        0.44,
+        0.94,
+        0.41
+      ]
+    },
+    {
+      "id": "bed_double",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/bed_double.glb",
+      "material": "fabric_weave",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 24412,
+      "verts": 360,
+      "tris": 180,
+      "drawCalls": 15,
+      "size": [
+        1.74,
+        1.06,
+        2.135
+      ],
+      "bboxMin": [
+        -0.87,
+        0.0,
+        -1.07
+      ],
+      "bboxMax": [
+        0.87,
+        1.06,
+        1.065
+      ]
+    },
+    {
+      "id": "bookshelf",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/bookshelf.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 84408,
+      "verts": 1176,
+      "tris": 588,
+      "drawCalls": 49,
+      "size": [
+        1.0,
+        1.84,
+        0.34
+      ],
+      "bboxMin": [
+        -0.5,
+        0.0,
+        -0.17
+      ],
+      "bboxMax": [
+        0.5,
+        1.84,
+        0.17
+      ]
+    },
+    {
+      "id": "nightstand",
+      "category": "furniture",
+      "file": "assets/models/props_v25/furniture/nightstand.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect",
+        "open"
+      ],
+      "bytes": 21388,
+      "verts": 318,
+      "tris": 288,
+      "drawCalls": 10,
+      "size": [
+        0.56,
+        0.552,
+        0.504
+      ],
+      "bboxMin": [
+        -0.28,
+        0.0,
+        -0.24
+      ],
+      "bboxMax": [
+        0.28,
+        0.552,
+        0.264
+      ]
+    },
+    {
+      "id": "trash_bin",
+      "category": "street",
+      "file": "assets/models/props_v25/street/trash_bin.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "open"
+      ],
+      "bytes": 9432,
+      "verts": 152,
+      "tris": 120,
+      "drawCalls": 4,
+      "size": [
+        0.52,
+        0.84,
+        0.41
+      ],
+      "bboxMin": [
+        -0.26,
+        0.0,
+        -0.205
+      ],
+      "bboxMax": [
+        0.26,
+        0.84,
+        0.205
+      ]
+    },
+    {
+      "id": "park_lamp_ornate",
+      "category": "street",
+      "file": "assets/models/props_v25/street/park_lamp_ornate.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 11700,
+      "verts": 180,
+      "tris": 160,
+      "drawCalls": 5,
+      "size": [
+        0.48,
+        3.91,
+        0.418
+      ],
+      "bboxMin": [
+        -0.24,
+        0.0,
+        -0.209
+      ],
+      "bboxMax": [
+        0.24,
+        3.91,
+        0.209
+      ]
+    },
+    {
+      "id": "road_sign_stop",
+      "category": "street",
+      "file": "assets/models/props_v25/street/road_sign_stop.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 7660,
+      "verts": 116,
+      "tris": 104,
+      "drawCalls": 3,
+      "size": [
+        0.72,
+        2.64,
+        0.096
+      ],
+      "bboxMin": [
+        -0.36,
+        0.0,
+        -0.034
+      ],
+      "bboxMax": [
+        0.36,
+        2.64,
+        0.062
+      ]
+    },
+    {
+      "id": "road_sign_info",
+      "category": "street",
+      "file": "assets/models/props_v25/street/road_sign_info.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 7984,
+      "verts": 116,
+      "tris": 76,
+      "drawCalls": 4,
+      "size": [
+        0.62,
+        2.61,
+        0.102
+      ],
+      "bboxMin": [
+        -0.31,
+        0.0,
+        -0.034
+      ],
+      "bboxMax": [
+        0.31,
+        2.61,
+        0.068
+      ]
+    },
+    {
+      "id": "fence_metal_panel",
+      "category": "street",
+      "file": "assets/models/props_v25/street/fence_metal_panel.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 24160,
+      "verts": 360,
+      "tris": 180,
+      "drawCalls": 15,
+      "size": [
+        2.48,
+        1.7,
+        0.08
+      ],
+      "bboxMin": [
+        -1.24,
+        0.0,
+        -0.04
+      ],
+      "bboxMax": [
+        1.24,
+        1.7,
+        0.04
+      ]
+    },
+    {
+      "id": "fence_concrete",
+      "category": "street",
+      "file": "assets/models/props_v25/street/fence_concrete.glb",
+      "material": "concrete_smooth",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 11576,
+      "verts": 168,
+      "tris": 84,
+      "drawCalls": 7,
+      "size": [
+        3.12,
+        2.1,
+        0.24
+      ],
+      "bboxMin": [
+        -1.56,
+        0.0,
+        -0.12
+      ],
+      "bboxMax": [
+        1.56,
+        2.1,
+        0.12
+      ]
+    },
+    {
+      "id": "bus_shelter_v25",
+      "category": "street",
+      "file": "assets/models/props_v25/street/bus_shelter_v25.glb",
+      "material": "glass_tinted",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 18072,
+      "verts": 264,
+      "tris": 132,
+      "drawCalls": 11,
+      "size": [
+        4.18,
+        2.59,
+        1.74
+      ],
+      "bboxMin": [
+        -2.09,
+        0.0,
+        -0.93
+      ],
+      "bboxMax": [
+        2.09,
+        2.59,
+        0.81
+      ]
+    },
+    {
+      "id": "fire_hydrant",
+      "category": "street",
+      "file": "assets/models/props_v25/street/fire_hydrant.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 21916,
+      "verts": 361,
+      "tris": 376,
+      "drawCalls": 8,
+      "size": [
+        0.32,
+        0.795,
+        0.307
+      ],
+      "bboxMin": [
+        -0.16,
+        0.0,
+        -0.152
+      ],
+      "bboxMax": [
+        0.16,
+        0.795,
+        0.155
+      ]
+    },
+    {
+      "id": "stretcher",
+      "category": "medical",
+      "file": "assets/models/props_v25/medical/stretcher.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 23572,
+      "verts": 368,
+      "tris": 300,
+      "drawCalls": 11,
+      "size": [
+        0.724,
+        0.81,
+        2.28
+      ],
+      "bboxMin": [
+        -0.362,
+        0.0,
+        -1.14
+      ],
+      "bboxMax": [
+        0.362,
+        0.81,
+        1.14
+      ]
+    },
+    {
+      "id": "medicine_cabinet",
+      "category": "medical",
+      "file": "assets/models/props_v25/medical/medicine_cabinet.glb",
+      "material": "glass_tinted",
+      "interactive": [
+        "inspect",
+        "open",
+        "use"
+      ],
+      "bytes": 13276,
+      "verts": 192,
+      "tris": 96,
+      "drawCalls": 8,
+      "size": [
+        0.98,
+        1.76,
+        0.477
+      ],
+      "bboxMin": [
+        -0.49,
+        0.0,
+        -0.23
+      ],
+      "bboxMax": [
+        0.49,
+        1.76,
+        0.247
+      ]
+    },
+    {
+      "id": "hospital_bed",
+      "category": "medical",
+      "file": "assets/models/props_v25/medical/hospital_bed.glb",
+      "material": "fabric_weave",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 34856,
+      "verts": 536,
+      "tris": 340,
+      "drawCalls": 19,
+      "size": [
+        1.07,
+        1.15,
+        2.14
+      ],
+      "bboxMin": [
+        -0.535,
+        0.0,
+        -1.07
+      ],
+      "bboxMax": [
+        0.535,
+        1.15,
+        1.07
+      ]
+    },
+    {
+      "id": "iv_drip_stand",
+      "category": "medical",
+      "file": "assets/models/props_v25/medical/iv_drip_stand.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 24452,
+      "verts": 344,
+      "tris": 260,
+      "drawCalls": 13,
+      "size": [
+        0.527,
+        1.886,
+        0.583
+      ],
+      "bboxMin": [
+        -0.237,
+        0.0,
+        -0.291
+      ],
+      "bboxMax": [
+        0.29,
+        1.886,
+        0.291
+      ]
+    },
+    {
+      "id": "ecg_monitor",
+      "category": "medical",
+      "file": "assets/models/props_v25/medical/ecg_monitor.glb",
+      "material": "plastic_matte",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 17192,
+      "verts": 260,
+      "tris": 204,
+      "drawCalls": 8,
+      "size": [
+        0.5,
+        1.38,
+        0.5
+      ],
+      "bboxMin": [
+        -0.25,
+        0.0,
+        -0.25
+      ],
+      "bboxMax": [
+        0.25,
+        1.38,
+        0.25
+      ]
+    },
+    {
+      "id": "wooden_crate",
+      "category": "industrial",
+      "file": "assets/models/props_v25/industrial/wooden_crate.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect",
+        "open",
+        "move"
+      ],
+      "bytes": 12584,
+      "verts": 176,
+      "tris": 88,
+      "drawCalls": 8,
+      "size": [
+        0.95,
+        0.867,
+        0.985
+      ],
+      "bboxMin": [
+        -0.475,
+        0.0,
+        -0.493
+      ],
+      "bboxMax": [
+        0.475,
+        0.867,
+        0.493
+      ]
+    },
+    {
+      "id": "shipping_container",
+      "category": "industrial",
+      "file": "assets/models/props_v25/industrial/shipping_container.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "open"
+      ],
+      "bytes": 43244,
+      "verts": 648,
+      "tris": 324,
+      "drawCalls": 27,
+      "size": [
+        2.56,
+        2.6,
+        6.18
+      ],
+      "bboxMin": [
+        -1.28,
+        0.0,
+        -3.09
+      ],
+      "bboxMax": [
+        1.28,
+        2.6,
+        3.09
+      ]
+    },
+    {
+      "id": "wooden_pallet",
+      "category": "industrial",
+      "file": "assets/models/props_v25/industrial/wooden_pallet.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 19292,
+      "verts": 288,
+      "tris": 144,
+      "drawCalls": 12,
+      "size": [
+        1.2,
+        0.127,
+        1.0
+      ],
+      "bboxMin": [
+        -0.6,
+        0.0,
+        -0.5
+      ],
+      "bboxMax": [
+        0.6,
+        0.127,
+        0.5
+      ]
+    },
+    {
+      "id": "oil_barrel",
+      "category": "industrial",
+      "file": "assets/models/props_v25/industrial/oil_barrel.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 26608,
+      "verts": 492,
+      "tris": 464,
+      "drawCalls": 7,
+      "size": [
+        0.61,
+        0.905,
+        0.601
+      ],
+      "bboxMin": [
+        -0.305,
+        0.0,
+        -0.3
+      ],
+      "bboxMax": [
+        0.305,
+        0.905,
+        0.3
+      ]
+    },
+    {
+      "id": "generator_unit",
+      "category": "industrial",
+      "file": "assets/models/props_v25/industrial/generator_unit.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 9356,
+      "verts": 140,
+      "tris": 88,
+      "drawCalls": 5,
+      "size": [
+        1.8,
+        1.41,
+        0.92
+      ],
+      "bboxMin": [
+        -0.9,
+        0.0,
+        -0.46
+      ],
+      "bboxMax": [
+        0.9,
+        1.41,
+        0.46
+      ]
+    },
+    {
+      "id": "forklift_pallet_jack",
+      "category": "industrial",
+      "file": "assets/models/props_v25/industrial/forklift_pallet_jack.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "move"
+      ],
+      "bytes": 16072,
+      "verts": 244,
+      "tris": 180,
+      "drawCalls": 8,
+      "size": [
+        0.56,
+        1.136,
+        1.413
+      ],
+      "bboxMin": [
+        -0.28,
+        0.0,
+        -0.458
+      ],
+      "bboxMax": [
+        0.28,
+        1.136,
+        0.955
+      ]
+    },
+    {
+      "id": "shop_shelf",
+      "category": "public",
+      "file": "assets/models/props_v25/public/shop_shelf.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 17916,
+      "verts": 264,
+      "tris": 132,
+      "drawCalls": 11,
+      "size": [
+        1.8,
+        1.96,
+        0.86
+      ],
+      "bboxMin": [
+        -0.9,
+        0.0,
+        -0.45
+      ],
+      "bboxMax": [
+        0.9,
+        1.96,
+        0.41
+      ]
+    },
+    {
+      "id": "checkout_counter",
+      "category": "public",
+      "file": "assets/models/props_v25/public/checkout_counter.glb",
+      "material": "plastic_matte",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 8748,
+      "verts": 120,
+      "tris": 60,
+      "drawCalls": 5,
+      "size": [
+        2.2,
+        1.34,
+        0.78
+      ],
+      "bboxMin": [
+        -1.1,
+        0.0,
+        -0.39
+      ],
+      "bboxMax": [
+        1.1,
+        1.34,
+        0.39
+      ]
+    },
+    {
+      "id": "school_desk",
+      "category": "public",
+      "file": "assets/models/props_v25/public/school_desk.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 10020,
+      "verts": 144,
+      "tris": 72,
+      "drawCalls": 6,
+      "size": [
+        1.2,
+        0.758,
+        0.52
+      ],
+      "bboxMin": [
+        -0.6,
+        0.0,
+        -0.26
+      ],
+      "bboxMax": [
+        0.6,
+        0.758,
+        0.26
+      ]
+    },
+    {
+      "id": "chalkboard",
+      "category": "public",
+      "file": "assets/models/props_v25/public/chalkboard.glb",
+      "material": "wood_oak",
+      "interactive": [
+        "inspect"
+      ],
+      "bytes": 5284,
+      "verts": 72,
+      "tris": 36,
+      "drawCalls": 3,
+      "size": [
+        3.2,
+        1.29,
+        0.168
+      ],
+      "bboxMin": [
+        -1.6,
+        0.0,
+        -0.028
+      ],
+      "bboxMax": [
+        1.6,
+        1.29,
+        0.14
+      ]
+    },
+    {
+      "id": "filing_cabinet",
+      "category": "public",
+      "file": "assets/models/props_v25/public/filing_cabinet.glb",
+      "material": "metal_brushed",
+      "interactive": [
+        "inspect",
+        "open"
+      ],
+      "bytes": 14680,
+      "verts": 216,
+      "tris": 108,
+      "drawCalls": 9,
+      "size": [
+        0.48,
+        1.32,
+        0.654
+      ],
+      "bboxMin": [
+        -0.24,
+        0.0,
+        -0.31
+      ],
+      "bboxMax": [
+        0.24,
+        1.32,
+        0.344
+      ]
+    },
+    {
+      "id": "park_fountain",
+      "category": "public",
+      "file": "assets/models/props_v25/public/park_fountain.glb",
+      "material": "concrete_smooth",
+      "interactive": [
+        "inspect",
+        "use"
+      ],
+      "bytes": 21788,
+      "verts": 385,
+      "tris": 408,
+      "drawCalls": 6,
+      "size": [
+        3.84,
+        1.88,
+        3.84
+      ],
+      "bboxMin": [
+        -1.92,
+        0.0,
+        -1.92
+      ],
+      "bboxMax": [
+        1.92,
+        1.88,
+        1.92
+      ]
+    }
+  ]
+}

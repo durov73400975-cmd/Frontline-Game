@@ -100,8 +100,8 @@ void GltfCharacterManager::MapBones(GltfCharacterAsset& asset) {
         std::string n = ToLowerAscii(asset.model.bones[i].name);
         if (asset.bones.root < 0 && ContainsAny(n, {"root", "armature"})) asset.bones.root = i;
         else if (asset.bones.pelvis < 0 && ContainsAny(n, {"hips", "pelvis"})) asset.bones.pelvis = i;
-        else if (asset.bones.chest < 0 && ContainsAny(n, {"spine2", "spine_03", "chest", "upperchest"})) asset.bones.chest = i;
-        else if (asset.bones.spine < 0 && ContainsAny(n, {"spine1", "spine_02", "spine"})) asset.bones.spine = i;
+        else if (asset.bones.chest < 0 && ContainsAny(n, {"chest", "upperchest", "spineupper", "spine2", "spine_03"})) asset.bones.chest = i;
+        else if (asset.bones.spine < 0 && ContainsAny(n, {"spinelower", "spine1", "spine_02", "spine"})) asset.bones.spine = i;
         else if (asset.bones.neck < 0 && ContainsAny(n, {"neck"})) asset.bones.neck = i;
         else if (asset.bones.head < 0 && ContainsAny(n, {"head"})) asset.bones.head = i;
         else if (asset.bones.handR < 0 && ContainsAny(n, {"righthand", "handr", "hand_r", "hand.r", "wrist_r"})) asset.bones.handR = i;
@@ -241,22 +241,30 @@ void GltfCharacterManager::LoadGearCatalog(const std::string& assetRoot) {
     RegisterGearAsset(GearSlot::Helmet, "fast_nvg",     g + "helmets/fast_nvg.glb",     MaterialClass::PaintedMetal, {0.0f, 0.08f, 0.0f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Helmet, "mich_ach",     g + "helmets/mich_ach.glb",     MaterialClass::PaintedMetal, {0.0f, 0.08f, 0.0f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Helmet, "heavy_visor",  g + "helmets/heavy_visor.glb",  MaterialClass::PaintedMetal, {0.0f, 0.08f, 0.0f}, {0,0,0}, 1.0f);
+    RegisterGearAsset(GearSlot::Helmet, "cap_civilian", g + "helmets/cap_civilian.glb", MaterialClass::Fabric, {0.0f, 0.09f, 0.0f}, {0,0,0}, 1.0f);
+    RegisterGearAsset(GearSlot::Helmet, "beanie_knit",  g + "helmets/beanie_knit.glb",  MaterialClass::Fabric, {0.0f, 0.08f, 0.0f}, {0,0,0}, 1.0f);
+    RegisterGearAsset(GearSlot::Helmet, "boonie_hat",   g + "helmets/boonie_hat.glb",   MaterialClass::Fabric, {0.0f, 0.09f, 0.0f}, {0,0,0}, 1.0f);
 
     // Body armor / plate carriers (attached to Chest bone)
     RegisterGearAsset(GearSlot::Vest, "plate_carrier",  g + "vests/plate_carrier.glb",  MaterialClass::NylonGear, {0.0f, -0.04f, 0.0f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Vest, "chest_rig",      g + "vests/chest_rig.glb",      MaterialClass::NylonGear, {0.0f, -0.04f, 0.0f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Vest, "iotv_heavy",     g + "vests/iotv_heavy.glb",     MaterialClass::NylonGear, {0.0f, -0.04f, 0.0f}, {0,0,0}, 1.0f);
+    RegisterGearAsset(GearSlot::Vest, "winter_jacket",  g + "vests/winter_jacket.glb",  MaterialClass::Fabric, {0.0f, -0.04f, 0.0f}, {0,0,0}, 1.0f);
+    RegisterGearAsset(GearSlot::Vest, "field_hoodie",   g + "vests/field_hoodie.glb",   MaterialClass::Fabric, {0.0f, -0.04f, 0.0f}, {0,0,0}, 1.0f);
 
     // Backpacks (attached to Chest bone rear)
     RegisterGearAsset(GearSlot::Backpack, "assault_20l", g + "backpacks/assault_20l.glb", MaterialClass::NylonGear, {0.0f, -0.02f, 0.18f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Backpack, "radio_pack",  g + "backpacks/radio_pack.glb",  MaterialClass::NylonGear, {0.0f, -0.02f, 0.18f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Backpack, "medic_pack",  g + "backpacks/medic_pack.glb",  MaterialClass::NylonGear, {0.0f, -0.02f, 0.18f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Backpack, "bergen_45l",  g + "backpacks/bergen_45l.glb",  MaterialClass::NylonGear, {0.0f, -0.02f, 0.21f}, {0,0,0}, 1.0f);
+    RegisterGearAsset(GearSlot::Backpack, "urban_daypack", g + "backpacks/urban_daypack.glb", MaterialClass::Fabric, {0.0f, -0.02f, 0.16f}, {0,0,0}, 1.0f);
+    RegisterGearAsset(GearSlot::Backpack, "duffel_bag",    g + "backpacks/duffel_bag.glb",    MaterialClass::Fabric, {0.0f, -0.02f, 0.18f}, {0,0,0}, 1.0f);
 
     // Goggles / Eyewear (attached to Head bone)
     RegisterGearAsset(GearSlot::Goggles, "flipped_up", g + "goggles/flipped_up.glb", MaterialClass::GlassLens, {0.0f, 0.11f, -0.14f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Goggles, "tinted",     g + "goggles/tinted.glb",     MaterialClass::GlassLens, {0.0f, 0.04f, -0.14f}, {0,0,0}, 1.0f);
     RegisterGearAsset(GearSlot::Goggles, "clear",      g + "goggles/clear.glb",      MaterialClass::GlassLens, {0.0f, 0.04f, -0.14f}, {0,0,0}, 1.0f);
+    RegisterGearAsset(GearSlot::Goggles, "sunglasses_aviator", g + "goggles/sunglasses_aviator.glb", MaterialClass::GlassLens, {0.0f, 0.04f, -0.135f}, {0,0,0}, 1.0f);
 
     // Magazine & utility pouches (attached to Chest front)
     RegisterGearAsset(GearSlot::Pouches, "rifle_mag_3x", g + "pouches/rifle_mag_3x.glb", MaterialClass::NylonGear, {0.0f, -0.10f, -0.16f}, {0,0,0}, 1.0f);
@@ -340,6 +348,9 @@ void GltfCharacterManager::UpdatePlayback(const GltfCharacterAsset& asset,
         playback.activeClipIdx = targetClip;
         playback.currentFrame = 0.0f;
         playback.blendWeight = (playback.prevClipIdx >= 0) ? 0.0f : 1.0f;
+        // Snappier cross-fades for combat/jump/death, smoother for relaxed locomotion
+        const bool snappy = (animState == 8 || animState == 9 || animState == 10 || animState == 15);
+        playback.blendDuration = snappy ? 0.11f : 0.22f;
         playback.lastState = animState;
     }
 
@@ -348,8 +359,12 @@ void GltfCharacterManager::UpdatePlayback(const GltfCharacterAsset& asset,
 
     // Distance-based animation throttling for Windows + Android FPS stability
     playback.frameSkipAccum++;
-    int skipStep = (lodTier <= 0) ? 1 : (lodTier == 1 ? 2 : 4);
-    float fps = 30.0f * std::clamp(speed > 0.2f ? (0.75f + speed * 0.14f) : 1.0f, 0.5f, 2.2f);
+    int skipStep = (lodTier <= 0) ? 1 : (lodTier == 1 ? 2 : (lodTier == 2 ? 4 : 6));
+    float strideMul = 1.0f;
+    if (animState == 1 || animState == 2 || animState == 3 || animState == 5 || animState == 7) {
+        strideMul = std::clamp(speed > 0.15f ? (0.68f + speed * 0.16f) : 0.85f, 0.55f, 2.35f);
+    }
+    float fps = 30.0f * strideMul;
     playback.currentFrame += dt * fps;
 
     if (loop) {
@@ -507,9 +522,12 @@ bool GltfCharacterManager::DrawSoldierGltf(int faction,
         MatrixTranslate(pos.x, pos.y, pos.z)
     );
 
+    int ph = static_cast<int>(std::floor(pos.x * 3.1f + pos.z * 2.7f + yawRad * 11.0f));
+    unsigned char vTint = static_cast<unsigned char>(236 + (std::abs(ph) % 20));
+    Color soldierTint = (hitFlash > 0.05f) ? WHITE : Color{vTint, vTint, static_cast<unsigned char>(std::max(218, vTint - 4)), 255};
     ApplyPbrUniforms(cameraPos, sceneSunDir_, sceneSunCol_, sceneAmbientCol_,
                      sceneFogCol_, sceneFogDensity_, MaterialClass::Fabric, hitFlash);
-    DrawModelWithMatrix(asset.model, entityWorld, WHITE);
+    DrawModelWithMatrix(asset.model, entityWorld, soldierTint);
 
     // Attach individually swappable modular gear models to animated bone sockets
     if (lodTier <= 1) {
@@ -524,6 +542,16 @@ bool GltfCharacterManager::DrawSoldierGltf(int faction,
         DrawGearSlotAttachment(GearSlot::Backpack, loadout.backpackId, chestMat, cameraPos, hitFlash);
         if (lodTier == 0) {
             DrawGearSlotAttachment(GearSlot::Pouches, loadout.pouchId, chestMat, cameraPos, hitFlash);
+            if (!loadout.glovesId.empty()) {
+                Matrix handLMat = entityWorld;
+                Matrix handRMat = entityWorld;
+                if (asset.bones.handL >= 0 && GetAnimatedBoneWorldMatrix(asset, playback, asset.bones.handL, entityWorld, handLMat)) {
+                    DrawGearSlotAttachment(GearSlot::Gloves, loadout.glovesId, handLMat, cameraPos, hitFlash);
+                }
+                if (asset.bones.handR >= 0 && GetAnimatedBoneWorldMatrix(asset, playback, asset.bones.handR, entityWorld, handRMat)) {
+                    DrawGearSlotAttachment(GearSlot::Gloves, loadout.glovesId, handRMat, cameraPos, hitFlash);
+                }
+            }
         }
     }
     return true;

@@ -328,6 +328,7 @@ void Terrain::GenerateLayout() {
 
 void Terrain::AddBuilding(float cx, float cz, float w, float d, int floors, bool damaged,
                           Color wallCol, Color trimCol, Color roofCol, int& groupCounter, int seed, bool photoRef) {
+    (void)photoRef;
     lf::world::overlap::Scope objScope(boxes_, lf::world::overlap::Building);
     int gid = groupCounter++;
     float baseY = GetHeightAt(cx, cz);
@@ -2245,7 +2246,7 @@ void Terrain::BuildBakhmut() {
 
 void Terrain::BuildMariupol() {
     int gid = 200;
-    Color panel{168, 166, 160, 255}, white{208, 204, 198, 255}, steel{96, 102, 108, 255};
+    Color panel{168, 166, 160, 255}, steel{96, 102, 108, 255};
     Color trim{92, 92, 90, 255}, roof{86, 86, 88, 255}, rust{118, 86, 72, 255};
 
     // Mariupol real street & central city landmarks
@@ -2703,7 +2704,6 @@ bool Terrain::SaveBattlefieldState(const std::string& path) const {
     j["destroyedWalls"] = bfStats_.destroyedWalls;
     j["destroyedWindows"] = bfStats_.destroyedWindows;
     j["scorchedObjects"] = bfStats_.scorchedObjects;
-    nlohmann::json crArr = nlohmann::json::array();
     // Save concise crater records
     std::ofstream out(path);
     if (!out.is_open()) return false;

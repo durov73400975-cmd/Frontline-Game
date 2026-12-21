@@ -92,6 +92,18 @@ void AudioSystem::Init(float masterVolume) {
     footstepSounds_[3] = MakeNoiseBurst(0.130f, 0.20f, 0.44f, 1.8f); // Mud: heavy squelch
     footstepSounds_[4] = MakeNoiseBurst(0.145f, 0.56f, 0.40f, 1.6f); // Water: splash
     footstepSounds_[5] = MakeNoiseBurst(0.095f, 0.52f, 0.46f, 2.6f); // Rubble: gravel crunch
+
+    // v26 civilian vehicle cues
+    tireScreechSound_    = MakeNoiseBurst(0.24f, 0.88f, 0.26f, 0.6f);
+    suspensionThudSound_ = MakeNoiseBurst(0.14f, 0.14f, 0.44f, 2.6f);
+    doorToggleSound_     = MakeNoiseBurst(0.11f, 0.28f, 0.36f, 2.8f);
+    gearShiftSound_      = MakeTone(0.08f, 185.0f, 0.22f, 2.2f);
+
+    // v27 menu ambient & UI cues
+    menuAmbientSound_    = MakeTone(2.40f, 72.0f, 0.14f, 0.15f);
+    uiHoverSound_        = MakeTone(0.032f, 680.0f, 0.09f, 3.0f);
+    uiClickSound_        = MakeTone(0.055f, 520.0f, 0.18f, 2.5f);
+    uiBackSound_         = MakeTone(0.065f, 340.0f, 0.16f, 2.4f);
 }
 
 void AudioSystem::Shutdown() {
@@ -108,6 +120,14 @@ void AudioSystem::Shutdown() {
     UnloadSound(beaconSound_);
     UnloadSound(ambientSound_);
     for (int i = 0; i < 6; ++i) UnloadSound(footstepSounds_[i]);
+    UnloadSound(tireScreechSound_);
+    UnloadSound(suspensionThudSound_);
+    UnloadSound(doorToggleSound_);
+    UnloadSound(gearShiftSound_);
+    UnloadSound(menuAmbientSound_);
+    UnloadSound(uiHoverSound_);
+    UnloadSound(uiClickSound_);
+    UnloadSound(uiBackSound_);
     CloseAudioDevice();
     ready_ = false;
 }
@@ -224,6 +244,86 @@ void AudioSystem::PlayFootstep(int surfaceType, float intensity, float pitchScal
     SetSoundPitch(footstepSounds_[idx], std::clamp(pitchScale * jitter, 0.55f, 1.65f));
     SetSoundVolume(footstepSounds_[idx], std::clamp(0.45f * intensity, 0.05f, 0.90f));
     PlaySound(footstepSounds_[idx]);
+}
+
+void AudioSystem::PlayTireScreech(float intensity, bool isWet) {
+    if (!ready_) return;
+    tireTimer_ -= GetFrameTime();
+    if (tireTimer_ <= 0.0f) {
+        tireTimer_ = 0.20f;
+        float k = std::clamp(intensity, 0.05f, 1.0f);
+        SetSoundPitch(tireScreechSound_, isWet ? (0.76f + 0.18f * k) : (1.12f + 0.28f * k));
+        SetSoundVolume(tireScreechSound_, k * (isWet ? 0.34f : 0.42f));
+        PlaySound(tireScreechSound_);
+    }
+}
+
+void AudioSystem::PlaySuspensionThud(float intensity) {
+    if (!ready_) return;
+    suspTimer_ -= GetFrameTime();
+    if (suspTimer_ <= 0.0f) {
+        suspTimer_ = 0.18f;
+        float k = std::clamp(intensity, 0.05f, 1.0f);
+        SetSoundPitch(suspensionThudSound_, 0.78f + 0.30f * k);
+        SetSoundVolume(suspensionThudSound_, k * 0.52f);
+        PlaySound(suspensionThudSound_);
+    }
+}
+
+void AudioSystem::PlayDoorToggle(bool open) {
+    if (!ready_) return;
+    SetSoundPitch(doorToggleSound_, open ? 1.08f : 0.84f);
+    SetSoundVolume(doorToggleSound_, 0.52f);
+    PlaySound(doorToggleSound_);
+}
+
+void AudioSystem::PlayGearShift() {
+    if (!ready_) return;
+    SetSoundPitch(gearShiftSound_, 0.96f);
+    SetSoundVolume(gearShiftSound_, 0.38f);
+    PlaySound(gearShiftSound_);
+}
+
+void AudioSystem::PlayMenuAmbient(float volumeScale) {
+    if (!ready_) return;
+    float vol = std::clamp(volumeScale, 0.0f, 1.0f);
+    if (vol < 0.01f) return;
+    menuAmbientTimer_ -= GetFrameTime();
+    if (menuAmbientTimer_ <= 0.0f) {
+        menuAmbientTimer_ = 2.15f;
+        // Subtle evolving chord pitch between A/G/F tactical pad tones
+        static int step = 0;
+        static constexpr float kPitches[] = {1.00f, 0.89f, 0.80f, 0.94f};
+        SetSoundPitch(menuAmbientSound_, kPitches[step % 4]);
+        SetSoundVolume(menuAmbientSound_, vol * 0.32f);
+        PlaySound(menuAmbientSound_);
+        step = (step + 1) % 4;
+    }
+}
+
+void AudioSystem::PlayUiHover() {
+    if (!ready_) return;
+    uiHoverTimer_ -= GetFrameTime();
+    if (uiHoverTimer_ <= 0.0f) {
+        uiHoverTimer_ = 0.055f;
+        SetSoundPitch(uiHoverSound_, 1.02f);
+        SetSoundVolume(uiHoverSound_, 0.22f);
+        PlaySound(uiHoverSound_);
+    }
+}
+
+void AudioSystem::PlayUiClick() {
+    if (!ready_) return;
+    SetSoundPitch(uiClickSound_, 1.0f);
+    SetSoundVolume(uiClickSound_, 0.36f);
+    PlaySound(uiClickSound_);
+}
+
+void AudioSystem::PlayUiBack() {
+    if (!ready_) return;
+    SetSoundPitch(uiBackSound_, 0.95f);
+    SetSoundVolume(uiBackSound_, 0.32f);
+    PlaySound(uiBackSound_);
 }
 
 } // namespace lf::core

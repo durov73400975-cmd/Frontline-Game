@@ -48,11 +48,38 @@ M_HOUSE = 11
 M_SHOP = 12
 M_SCHOOL = 13
 M_HOSPITAL = 14
+M_KHRUSH = 15
+M_TOWER12 = 16
+M_SUPERMARKET = 17
+M_GAS = 18
+M_GARAGE = 19
+M_FIRESTATION = 20
+M_BIRCH = 21
+M_POPLAR = 22
+M_BUSH = 23
+M_ROCK = 24
+M_FACTORY = 25
+M_WAREHOUSE = 26
+M_ELEVATOR = 27
+M_COOLING = 28
+M_SUV = 29
+M_PICKUP = 30
+M_MINIBUS = 31
+M_FIRE_TRUCK = 32
+M_AMBULANCE = 33
+M_EXCAVATOR = 34
+M_TRACTOR = 35
+M_DUMP_TRUCK = 36
 
 MIN_RADIUS = {
     M_SEDAN: 4.5, M_BUS: 6.5, M_TRUCK: 6.0, M_TRAIN: 10.5,
     M_LAMP: 3.0, M_BUS_STOP: 4.2, M_PINE: 3.2, M_OAK: 3.6, M_BENCH: 2.8,
     M_CRANE: 16.0, M_PANEL: 16.0, M_HOUSE: 8.5, M_SHOP: 12.0, M_SCHOOL: 18.0, M_HOSPITAL: 18.0,
+    M_KHRUSH: 16.0, M_TOWER12: 18.0, M_SUPERMARKET: 19.0, M_GAS: 16.0, M_GARAGE: 11.0, M_FIRESTATION: 16.0,
+    M_BIRCH: 3.2, M_POPLAR: 3.2, M_BUSH: 2.6, M_ROCK: 2.8,
+    M_FACTORY: 22.0, M_WAREHOUSE: 20.0, M_ELEVATOR: 18.0, M_COOLING: 18.0,
+    M_SUV: 5.0, M_PICKUP: 5.2, M_MINIBUS: 6.0, M_FIRE_TRUCK: 7.2,
+    M_AMBULANCE: 5.8, M_EXCAVATOR: 7.0, M_TRACTOR: 5.4, M_DUMP_TRUCK: 7.2,
 }
 
 REGIONS = {
@@ -321,11 +348,11 @@ def generate_chunk(map_id: str, cx: int, cz: int, settlements):
     base_h = terrain_height(map_id, mid_x, mid_z)
 
     if map_id == "kharkiv":
-        tree_pool = [M_PINE, M_PINE, M_OAK, M_OAK, M_OAK]
+        tree_pool = [M_PINE, M_OAK, M_OAK, M_BIRCH, M_BIRCH, M_POPLAR]
     elif map_id == "donetsk":
-        tree_pool = [M_OAK, M_OAK, M_PINE]
+        tree_pool = [M_OAK, M_POPLAR, M_POPLAR, M_PINE, M_BIRCH]
     else:
-        tree_pool = [M_OAK, M_PINE, M_OAK]
+        tree_pool = [M_OAK, M_POPLAR, M_PINE, M_BIRCH]
 
     # Open water check (skip open sea chunks; populate Berdyansk Spit resort strip)
     if is_water(map_id, mid_x, mid_z):
@@ -421,7 +448,33 @@ def generate_chunk(map_id: str, cx: int, cz: int, settlements):
                         prof = "core"
                 add_urban_block(cb, bx, bz, step * 0.72, rng, prof, tree_pool)
         cb.add(mid_x + 48, mid_z - 32, 90.0, M_BUS_STOP, 1)
+        cb.add(mid_x - 48, mid_z + 32, 270.0, M_BUS_STOP, 1)
         cb.add(mid_x - 36, mid_z + 24, 0.0, M_BUS, 1)
+        # Courtyard pocket fill: extra shop, parked sedans, street lamps & shade trees
+        cb.add(mid_x + 92, mid_z + 78, 0.0, M_SUPERMARKET if rng.random() < 0.35 else M_SHOP, 1)
+        # Region-tailored architectural variety: 5F brick, 12F modern towers, garages & fire stations
+        arch_r = rng.random()
+        if map_id == "kharkiv":
+            b_type = M_TOWER12 if arch_r < 0.34 else (M_KHRUSH if arch_r < 0.72 else M_FIRESTATION)
+        elif map_id == "donetsk":
+            b_type = M_KHRUSH if arch_r < 0.42 else (M_TOWER12 if arch_r < 0.68 else M_FIRESTATION)
+        else:
+            b_type = M_KHRUSH if arch_r < 0.56 else (M_TOWER12 if arch_r < 0.74 else M_FIRESTATION)
+        cb.add(mid_x - 140, mid_z + 115, rng.choice([0, 90, 180, 270]), b_type, 1)
+        cb.add(mid_x + 148, mid_z - 110, rng.choice([0, 90, 180, 270]), M_GARAGE, 1)
+        # Region-specific heavy industrial complexes (logical city silhouettes)
+        if map_id == "donetsk":
+            ind_t = M_FACTORY if rng.random() < 0.42 else (M_COOLING if rng.random() < 0.30 else M_WAREHOUSE)
+        elif map_id == "kharkiv":
+            ind_t = M_FACTORY if rng.random() < 0.40 else (M_WAREHOUSE if rng.random() < 0.65 else M_COOLING)
+        else:
+            ind_t = M_ELEVATOR if rng.random() < 0.38 else (M_WAREHOUSE if rng.random() < 0.72 else M_FACTORY)
+        cb.add(mid_x - 165, mid_z - 135, rng.choice([0, 90, 180, 270]), ind_t, 1)
+        cb.add(mid_x - 86, mid_z - 72, 180.0, M_SEDAN, 2)
+        cb.add(mid_x - 74, mid_z - 72, 180.0, M_SEDAN, 2)
+        cb.add(mid_x + 76, mid_z + 94, 0.0, M_BENCH, 2)
+        cb.add(mid_x + 84, mid_z + 94, 0.0, M_LAMP, 2)
+        add_grove(cb, mid_x - 110, mid_z + 96, 62.0, 5, rng, tree_pool)
 
     # 2. Inner Suburban Ring
     elif d_city < 6500.0:
@@ -442,7 +495,19 @@ def generate_chunk(map_id: str, cx: int, cz: int, settlements):
                     add_urban_block(cb, bx, bz, step * 0.68, rng, "suburb", tree_pool)
                 else:
                     add_urban_block(cb, bx, bz, step * 0.64, rng, "village", tree_pool)
-        add_shelterbelt(cb, mid_x, z0 + 110.0, 1.0, 0.0, 980.0, 10, rng, tree_pool)
+        add_shelterbelt(cb, mid_x, z0 + 110.0, 1.0, 0.0, 980.0, 13, rng, tree_pool)
+        add_shelterbelt(cb, mid_x, z0 + SECTOR_SIZE - 140.0, 1.0, 0.0, 920.0, 10, rng, tree_pool)
+        cb.add(mid_x + 56, mid_z - 42, 90.0, M_BUS_STOP, 1)
+        cb.add(mid_x - 62, mid_z + 36, 0.0, M_SUPERMARKET if rng.random() < 0.25 else M_SHOP, 1)
+        cb.add(mid_x + 118, mid_z + 82, rng.choice([0, 90, 180, 270]), M_GARAGE, 1)
+        if rng.random() < 0.32:
+            cb.add(mid_x - 118, mid_z - 94, rng.choice([0, 90, 180, 270]), M_GAS, 1)
+        if rng.random() < 0.42:
+            cb.add(mid_x + 96, mid_z - 122, rng.choice([0, 90, 180, 270]), M_KHRUSH, 1)
+        cb.add(mid_x - 42, mid_z + 36, 0.0, rng.choice([M_SEDAN, M_SUV, M_PICKUP, M_MINIBUS]), 2)
+        if rng.random() < 0.28:
+            cb.add(mid_x + 56, mid_z + 44, rng.choice([0, 90, 180, 270]), rng.choice([M_EXCAVATOR, M_DUMP_TRUCK, M_FIRE_TRUCK, M_AMBULANCE]), 2)
+        cb.add(mid_x + 44, mid_z - 28, 90.0, M_LAMP, 2)
 
     # 3. Surrounding Towns & Villages (all 21 satellite settlements)
     elif near_settlement is not None and d_set < (2700.0 if near_settlement[3] else 2300.0):
@@ -469,6 +534,15 @@ def generate_chunk(map_id: str, cx: int, cz: int, settlements):
                     prof = "suburb" if rng.random() < 0.44 else "village"
                 add_urban_block(cb, bx, bz, step * 0.66, rng, prof, tree_pool)
         cb.add(mid_x, mid_z, 0.0 if is_city else 90.0, M_BUS if is_city else M_TRUCK, 1)
+        cb.add(mid_x + 42, mid_z - 36, 90.0, M_BUS_STOP, 1)
+        cb.add(mid_x - 54, mid_z - 28, 0.0, M_SUPERMARKET if (is_city and rng.random() < 0.35) else M_SHOP, 1)
+        if is_city:
+            cb.add(mid_x + 112, mid_z + 92, rng.choice([0, 90, 180, 270]), M_KHRUSH if rng.random() < 0.65 else M_FIRESTATION, 1)
+            cb.add(mid_x - 108, mid_z + 96, rng.choice([0, 90, 180, 270]), M_GARAGE, 1)
+        cb.add(mid_x + 34, mid_z + 28, 180.0, rng.choice([M_SEDAN, M_SUV, M_PICKUP, M_MINIBUS]), 2)
+        if is_city:
+            cb.add(mid_x - 36, mid_z + 48, 90.0, rng.choice([M_AMBULANCE, M_FIRE_TRUCK, M_DUMP_TRUCK, M_EXCAVATOR]), 2)
+        add_grove(cb, mid_x - 88, mid_z + 72, 70.0, 6, rng, tree_pool)
 
     # 4. Highway & Connector Corridors (lamps cleanly on road shoulders)
     elif hw_dist < 1200.0:
@@ -483,7 +557,17 @@ def generate_chunk(map_id: str, cx: int, cz: int, settlements):
                        hw_qz + hw_dz * k + perp_z * side * 14.0,
                        0.0 if side < 0 else 180.0, M_LAMP, 2)
         cb.add(hw_qx + perp_x * 26.0, hw_qz + perp_z * 26.0, 90.0, M_BUS_STOP, 1)
-        for _ in range(rng.randint(4, 7)):
+        # Highway rest stop / roadside cafe pocket
+        cb.add(hw_qx - perp_x * 38.0, hw_qz - perp_z * 38.0, 0.0, M_GAS if rng.random() < 0.28 else M_SHOP, 1)
+        if rng.random() < 0.14:
+            cb.add(hw_qx + perp_x * 58.0, hw_qz + perp_z * 58.0, rng.choice([0, 90, 180, 270]),
+                   M_ELEVATOR if rng.random() < 0.55 else M_WAREHOUSE, 1)
+        cb.add(hw_qx - perp_x * 24.0 + hw_dx * 16.0, hw_qz - perp_z * 24.0 + hw_dz * 16.0, 0.0, rng.choice([M_SEDAN, M_SUV, M_PICKUP, M_MINIBUS]), 2)
+        if rng.random() < 0.25:
+            cb.add(hw_qx + perp_x * 28.0 - hw_dx * 22.0, hw_qz + perp_z * 28.0 - hw_dz * 22.0, 90.0, rng.choice([M_DUMP_TRUCK, M_TRACTOR]), 2)
+        cb.add(hw_qx - perp_x * 24.0 - hw_dx * 18.0, hw_qz - perp_z * 24.0 - hw_dz * 18.0, 0.0, M_TRUCK, 2)
+        cb.add(hw_qx - perp_x * 30.0 + hw_dx * 28.0, hw_qz - perp_z * 30.0 + hw_dz * 28.0, 90.0, M_BENCH, 2)
+        for _ in range(rng.randint(6, 10)):
             along = rng.uniform(-520.0, 520.0)
             side = rng.choice([-1.0, 1.0])
             off = rng.uniform(55.0, 185.0)
@@ -497,25 +581,39 @@ def generate_chunk(map_id: str, cx: int, cz: int, settlements):
 
     # 5. Open Countryside (fields framed by shelterbelts, forest groves, small farms)
     else:
+        if rng.random() < 0.22:
+            cb.add(mid_x + rng.uniform(-160, 160), mid_z + rng.uniform(-160, 160), rng.choice([0, 90, 180, 270]), M_TRACTOR, 2)
         add_shelterbelt(cb, mid_x, z0 + rng.uniform(220, 620), 1.0, 0.0, 1280.0, rng.randint(10, 13), rng, tree_pool)
         add_shelterbelt(cb, x0 + rng.uniform(220, 680), mid_z, 0.0, 1.0, 1200.0, rng.randint(9, 12), rng, tree_pool)
-        n_groves = 2 if map_id == "kharkiv" else 1
+        n_groves = 3 if map_id == "kharkiv" else 2
         for _ in range(n_groves):
-            add_grove(cb, x0 + rng.uniform(260, SECTOR_SIZE - 260),
-                      z0 + rng.uniform(260, SECTOR_SIZE - 260),
-                      rng.uniform(130, 240), rng.randint(8, 13), rng, tree_pool)
-        if rng.random() < 0.45:
-            fx = x0 + rng.uniform(320, SECTOR_SIZE - 320)
-            fz = z0 + rng.uniform(320, SECTOR_SIZE - 320)
+            add_grove(cb, x0 + rng.uniform(220, SECTOR_SIZE - 220),
+                      z0 + rng.uniform(220, SECTOR_SIZE - 220),
+                      rng.uniform(130, 250), rng.randint(9, 14), rng, tree_pool)
+        if rng.random() < 0.62:
+            fx = x0 + rng.uniform(300, SECTOR_SIZE - 300)
+            fz = z0 + rng.uniform(300, SECTOR_SIZE - 300)
             cb.add(fx, fz, rng.choice([0, 90, 180, 270]), M_HOUSE, 1)
             cb.add(fx + 38, fz + 18, rng.choice([0, 90, 180, 270]), M_HOUSE, 1)
-            add_grove(cb, fx + 15, fz - 14, 48.0, 4, rng, tree_pool)
+            cb.add(fx + 18, fz + 36, rng.choice([0, 90, 180, 270]), M_TRUCK if rng.random() < 0.45 else M_SEDAN, 2)
+            add_grove(cb, fx + 15, fz - 14, 52.0, 5, rng, tree_pool)
+        # Natural undergrowth bushes & weathered boulders per region
+        n_bush = 6 if map_id == "kharkiv" else 4
+        for _ in range(n_bush):
+            cb.add(x0 + rng.uniform(120, SECTOR_SIZE - 120),
+                   z0 + rng.uniform(120, SECTOR_SIZE - 120),
+                   rng.uniform(0, 360), M_BUSH, 2)
+        n_rock = 3 if map_id == "donetsk" else (2 if map_id == "berdyansk" else 2)
+        for _ in range(n_rock):
+            cb.add(x0 + rng.uniform(140, SECTOR_SIZE - 140),
+                   z0 + rng.uniform(140, SECTOR_SIZE - 140),
+                   rng.uniform(0, 360), M_ROCK, 2)
 
     return base_h, cb.props
 
 
 def main():
-    summary = {"version": "3.0", "sectorSize": SECTOR_SIZE, "gridRange": [-GRID_HALF, GRID_HALF - 1], "regions": {}}
+    summary = {"version": "7.0", "sectorSize": SECTOR_SIZE, "gridRange": [-GRID_HALF, GRID_HALF - 1], "regions": {}}
     total_files = 0
     total_props = 0
 

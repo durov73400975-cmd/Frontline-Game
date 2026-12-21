@@ -44,8 +44,13 @@ set(GAME_SOURCES
     src/environment.cpp
     src/hud.cpp
     src/main.cpp
+    src/lobby.cpp
+    src/inventory_v29.cpp
+    src/shop_v30.cpp
+    src/character_editor_v31.cpp
     src/menu.cpp
     src/ui_font.cpp
+    src/ui_system_v32.cpp
     src/network.cpp
     src/player.cpp
     src/profile.cpp
@@ -56,6 +61,9 @@ set(GAME_SOURCES
     src/world_assets.cpp
     src/world_streaming.cpp
     src/civilian_traffic.cpp
+    src/civilian_drive.cpp
+    src/interiors.cpp
+    src/prop_library.cpp
     src/async_streaming.cpp
     src/touch.cpp
     src/streets.cpp
@@ -64,7 +72,9 @@ set(GAME_SOURCES
 )
 
 if(ANDROID)
-    add_library(${PROJECT_NAME} SHARED ${GAME_SOURCES})
+    set(NDK_GLUE_DIR "${ANDROID_NDK}/sources/android/native_app_glue")
+    add_library(${PROJECT_NAME} SHARED ${GAME_SOURCES} "${NDK_GLUE_DIR}/android_native_app_glue.c")
+    target_link_options(${PROJECT_NAME} PRIVATE -Wl,-u,ANativeActivity_onCreate -Wl,--export-dynamic)
     target_link_libraries(${PROJECT_NAME} PRIVATE
         raylib
         nlohmann_json::nlohmann_json

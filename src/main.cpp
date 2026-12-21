@@ -10,6 +10,7 @@
 #include "environment.hpp"
 #include "hud.hpp"
 #include "menu.hpp"
+#include "ui_system_v32.hpp"
 #include "ui_font.hpp"
 #include "network.hpp"
 #include "player.hpp"
@@ -73,6 +74,7 @@ int main() {
 
     float elapsed = 0.0f;
     bool quitRequested = false;
+    bool wasBackgrounded = false;
 
     auto syncProfile = [&]() {
         int dk = weapons.GetKills() - prevKills;
@@ -125,10 +127,43 @@ int main() {
         else net.SetOffline();
     };
 
+    float sceneFadeAlpha = 1.0f;
     auto handleMenuAction = [&](lf::ui::MenuAction act) {
         if (act == lf::ui::MenuAction::StartOrResume) {
-            if (state == AppState::MainMenu) profile.matchesPlayed++;
+            if (state == AppState::MainMenu) {
+                profile.matchesPlayed++;
+                lf::ui::UiSystemV32::Instance().TriggerLoading(
+                    terrain.GetCurrentMapInfo().displayName,
+                    std::string("Режим: ") + bots.GetModeName(), 0.78f);
+            }
             state = AppState::Playing;
+            sceneFadeAlpha = 1.0f;
+            menu.SetPage(lf::ui::MenuPage::Main);
+            player.SetCursorLocked(true);
+        } else if (act == lf::ui::MenuAction::StartTraining) {
+            bots.SetMode(lf::gameplay::GameMode::Train, terrain);
+            weapons.ResetTargetsAndAmmo(terrain);
+            vehicles.SpawnDefaults(terrain, cfg.faction);
+            player.Respawn(terrain);
+            lf::ui::UiSystemV32::Instance().TriggerLoading(
+                "ПОЛІГОН", "Режим навчання та тестування зброї", 0.72f);
+            state = AppState::Playing;
+            sceneFadeAlpha = 1.0f;
+            menu.SetPage(lf::ui::MenuPage::Main);
+            player.SetCursorLocked(true);
+        } else if (act == lf::ui::MenuAction::LaunchLobbyMatch) {
+            const auto& ms = menu.GetLobby().Settings();
+            if (terrain.GetMapId() != ms.regionId) selectMap(ms.regionId);
+            bots.SetMode(ms.mode, terrain);
+            if (ms.mode == lf::gameplay::GameMode::Train) weapons.ResetTargetsAndAmmo(terrain);
+            else weapons.RefillAmmo();
+            vehicles.SpawnDefaults(terrain, cfg.faction);
+            player.Respawn(terrain);
+            lf::ui::UiSystemV32::Instance().TriggerLoading(
+                terrain.GetCurrentMapInfo().displayName,
+                std::string("Лобі • ") + bots.GetModeName(), 0.85f);
+            state = AppState::Playing;
+            sceneFadeAlpha = 1.0f;
             menu.SetPage(lf::ui::MenuPage::Main);
             player.SetCursorLocked(true);
         } else if (act == lf::ui::MenuAction::CycleMode) {
@@ -144,26 +179,89 @@ int main() {
         } else if (act == lf::ui::MenuAction::ToggleOnline) {
             toggleNet();
         } else if (act == lf::ui::MenuAction::ReturnToLobby) {
+            const int reward = weapons.GetKills() * 25 + bots.GetWave() * 40 + (weapons.GetScore() > 0 ? 50 : 0);
+            if (reward > 0) {
+                int cred = player.GetCredits();
+                menu.GetShopV30().GrantActivityReward(std::string("Бій: ") + terrain.GetCurrentMapInfo().displayName, reward, profile, cred);
+                lf::ui::UiSystemV32::Instance().PushToast("Винагорода за бій", TextFormat("+$%d зараховано на баланс", reward), lf::ui::ToastKind::Purchase, 3.6f);
+                player.SetCredits(cred);
+            }
+            profile.RecordSession(terrain.GetCurrentMapInfo().displayName,
+                                  bots.GetModeName(),
+                                  weapons.GetKills(), player.GetDeaths(),
+                                  weapons.GetScore(), bots.GetWave());
             syncProfile();
             state = AppState::MainMenu;
+            sceneFadeAlpha = 1.0f;
             menu.SetPage(lf::ui::MenuPage::Main);
             player.SetCursorLocked(false);
+        } else if (act == lf::ui::MenuAction::SaveProfile) {
+            syncProfile();
         } else if (act == lf::ui::MenuAction::ApplyGraphics) {
             SetTargetFPS(cfg.targetFps);
+#if !defined(PLATFORM_ANDROID)
+            if (GetScreenWidth() != cfg.width || GetScreenHeight() != cfg.height) {
+                SetWindowSize(cfg.width, cfg.height);
+            }
+#endif
             lf::core::SaveConfig("config.json", cfg);
+            lf::ui::UiSystemV32::Instance().PushToast("Налаштування", "Зміни застосовано та збережено.", lf::ui::ToastKind::Success, 2.6f);
         } else if (act == lf::ui::MenuAction::ExitGame) {
+            if (state == AppState::Playing || state == AppState::Paused) {
+                profile.RecordSession(terrain.GetCurrentMapInfo().displayName,
+                                      bots.GetModeName(),
+                                      weapons.GetKills(), player.GetDeaths(),
+                                      weapons.GetScore(), bots.GetWave());
+            }
+            syncProfile();
             quitRequested = true;
         }
     };
 
     while (!WindowShouldClose() && !quitRequested) {
-        float dt = GetFrameTime();
+        const bool isBackgrounded = IsWindowMinimized();
+        if (isBackgrounded && !wasBackgrounded) {
+            wasBackgrounded = true;
+            renderer.OnPause();
+        } else if (!isBackgrounded && wasBackgrounded) {
+            wasBackgrounded = false;
+            renderer.OnResume();
+            SetTargetFPS(cfg.targetFps);
+        }
+        if (isBackgrounded) {
+            BeginDrawing();
+            EndDrawing();
+            continue;
+        }
+        float dt = std::min(GetFrameTime(), 0.05f);
         elapsed += dt;
 
         audio.SetVolume(cfg.masterVolume);
         lf::touch::Update(state == AppState::Playing);
-        if (state == AppState::Playing) audio.PlayAmbient(env.GetWindStrength() * 0.45f);
+        if (state == AppState::Playing) audio.PlayAmbient(env.GetWindStrength() * 0.45f * cfg.ambientVolume);
+        else audio.PlayMenuAmbient(cfg.musicVolume);
+        if (sceneFadeAlpha > 0.0f) sceneFadeAlpha = std::max(0.0f, sceneFadeAlpha - dt * 2.4f);
+        lf::ui::UiSystemV32::Instance().Update(dt);
+        {
+            int cue = -1;
+            if (lf::ui::UiSystemV32::Instance().ConsumeSoundCue(cue) && cfg.uiVolume > 0.01f) {
+                if (cue == 3) audio.PlayUiBack();
+                else if (cue == 2) audio.PlayHit(true);
+                else audio.PlayUiClick();
+            }
+        }
 
+        if (state == AppState::Playing && lf::touch::KeyPressed(KEY_I)) {
+            state = AppState::Paused;
+            menu.SetPage(lf::ui::MenuPage::Inventory);
+            player.SetCursorLocked(false);
+            syncProfile();
+        } else if (state == AppState::Paused && menu.GetPage() == lf::ui::MenuPage::Inventory && lf::touch::KeyPressed(KEY_I)) {
+            state = AppState::Playing;
+            menu.SetPage(lf::ui::MenuPage::Main);
+            player.SetCursorLocked(true);
+            syncProfile();
+        }
         if (state == AppState::Playing && lf::touch::KeyPressed(KEY_ESCAPE)) {
             state = AppState::Paused;
             menu.SetPage(lf::ui::MenuPage::Main);
@@ -365,41 +463,80 @@ int main() {
         ClearBackground(env.GetSkyColor(terrain.GetSkyColor()));
 
         if (state == AppState::MainMenu) {
-            // Cinematic rotating camera over Bakhmut / Mariupol / Avdiivka
+            // v27: Lightweight animated 3D background diorama with smooth orbiting camera & drifting embers
+            const float orbitAng = elapsed * 0.065f;
+            const float orbitRad = 158.0f + std::sin(elapsed * 0.17f) * 14.0f;
+            const float camY = 42.0f + std::sin(elapsed * 0.23f) * 7.5f;
             Camera3D menuCam{};
-            menuCam.position = {std::cos(elapsed * 0.04f) * 170.0f, 48.0f, std::sin(elapsed * 0.04f) * 170.0f};
-            menuCam.target = {0.0f, 6.0f, 0.0f};
+            menuCam.position = {std::cos(orbitAng) * orbitRad, camY, std::sin(orbitAng) * orbitRad};
+            menuCam.target = {std::cos(orbitAng + 1.2f) * 14.0f, 8.0f, std::sin(orbitAng + 1.2f) * 14.0f};
             menuCam.up = {0.0f, 1.0f, 0.0f};
-            menuCam.fovy = 58.0f;
+            menuCam.fovy = 54.0f;
             menuCam.projection = CAMERA_PERSPECTIVE;
 
-            // Небо на заході сонця
-            DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), Color{255, 214, 130, 255}, Color{176, 82, 40, 255});
-            const Color warm{255, 198, 140, 255};
+            // Atmospheric military dawn/dusk gradient sky
+            DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(),
+                                   Color{28, 44, 62, 255}, Color{168, 92, 48, 255});
+            const Color warm{238, 194, 152, 255};
             BeginMode3D(menuCam);
             DrawPlane({0.0f, -0.45f, 0.0f}, {6400.0f, 6400.0f}, terrain.GetOuterGroundColor());
             if (terrain.HasGraphics()) DrawModel(terrain.GetModel(), terrain.GetMeshOrigin(), 1.0f, warm);
-            if (terrain.GetMapId() == "mariupol") {
-                DrawPlane({0.0f, terrain.GetWaterLevel(), 520.0f}, {1600.0f, 640.0f}, Color{36, 98, 138, 215});
+            if (terrain.GetMapId() == "mariupol" || terrain.GetMapId() == "berdyansk") {
+                DrawPlane({0.0f, terrain.GetWaterLevel(), 520.0f}, {2200.0f, 840.0f}, Color{30, 82, 118, 210});
             }
+            const int maxMenuBoxes = (cfg.graphicsPreset <= 1) ? 90 : 220;
+            int drawnBoxes = 0;
             for (const auto& box : terrain.GetBoxes()) {
                 if (box.destroyed || box.lodTier == 2) continue;
+                if (++drawnBoxes > maxMenuBoxes) break;
                 if (box.shape == 1) {
                     DrawCylinder({box.center.x, box.center.y - box.size.y * 0.5f, box.center.z},
-                                 box.size.x * 0.5f, box.size.x * 0.5f, box.size.y, 10, ColorTint(box.color, warm));
+                                 box.size.x * 0.5f, box.size.x * 0.5f, box.size.y, 8, ColorTint(box.color, warm));
                 } else {
                     DrawCube(box.center, box.size.x, box.size.y, box.size.z, ColorTint(box.color, warm));
                 }
             }
+            // Lightweight drifting airborne embers / dust motes
+            const int moteCount = (cfg.graphicsPreset <= 1) ? 14 : 28;
+            for (int mi = 0; mi < moteCount; ++mi) {
+                float ph = static_cast<float>(mi) * 1.71f;
+                float mx = std::cos(ph + elapsed * 0.14f) * (35.0f + (mi % 7) * 16.0f);
+                float mz = std::sin(ph * 1.3f + elapsed * 0.11f) * (35.0f + (mi % 5) * 20.0f);
+                float my = 6.0f + std::fmod(elapsed * (1.8f + (mi % 3) * 0.7f) + mi * 4.3f, 44.0f);
+                DrawSphere({mx, my, mz}, 0.24f, Color{255, 204, 128, 175});
+            }
             EndMode3D();
 
             auto act = menu.Draw(false, cfg, profile, player, weapons, terrain, bots, net);
+            {
+                bool uh = false, uc = false, ub = false;
+                if (menu.ConsumeUiAudio(uh, uc, ub) && cfg.uiVolume > 0.01f) {
+                    if (uh) audio.PlayUiHover();
+                    if (uc) audio.PlayUiClick();
+                    if (ub) audio.PlayUiBack();
+                }
+            }
             handleMenuAction(act);
         } else {
             renderer.DrawWorld(terrain, env, player, weapons, bots, vehicles, cfg, elapsed, profile.gearPreset, &net);
             lf::ui::DrawHud(terrain, player, weapons, bots, vehicles, cfg,
                             renderer.GetLastRenderedBoxes(), renderer.GetLastCulledBoxes(),
                             lf::touch::KeyDown(KEY_P));
+            renderer.DrawVehicleHud(GetScreenWidth(), GetScreenHeight());
+            {
+                float cRpm = 0.0f, cScreech = 0.0f, cThud = 0.0f;
+                int cCls = 0;
+                bool cGear = false, cDoorOpen = false, cDoorClose = false, cHorn = false, cWet = false;
+                if (renderer.ConsumeCivilianAudioEvents(cRpm, cCls, cGear, cDoorOpen, cDoorClose, cHorn, cScreech, cThud, cWet)) {
+                    if (cRpm > 0.01f) audio.PlayEngineLoop(cRpm, cCls, 0.80f * cfg.vehicleVolume);
+                    if (cHorn) audio.PlayHorn();
+                    if (cGear) audio.PlayGearShift();
+                    if (cDoorOpen) audio.PlayDoorToggle(true);
+                    if (cDoorClose) audio.PlayDoorToggle(false);
+                    if (cScreech > 0.08f) audio.PlayTireScreech(cScreech, cWet);
+                    if (cThud > 0.08f) audio.PlaySuspensionThud(cThud);
+                }
+            }
 
             if (state == AppState::Paused) {
                 auto act = menu.Draw(true, cfg, profile, player, weapons, terrain, bots, net);
@@ -425,6 +562,27 @@ int main() {
             }
             lf::touch::Draw();
         }
+        if (cfg.autosaveEnabled && state == AppState::Playing) {
+            static float autosaveTimer = 0.0f;
+            autosaveTimer += dt;
+            if (autosaveTimer >= static_cast<float>(cfg.autosaveIntervalSec)) {
+                autosaveTimer = 0.0f;
+                syncProfile();
+                lf::core::SaveConfig("config.json", cfg);
+            }
+        }
+        if (cfg.brightness < 0.99f) {
+            unsigned char darkA = static_cast<unsigned char>(std::clamp((1.0f - cfg.brightness) * 200.0f, 0.0f, 140.0f));
+            DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{0, 0, 0, darkA});
+        } else if (cfg.brightness > 1.01f) {
+            unsigned char litA = static_cast<unsigned char>(std::clamp((cfg.brightness - 1.0f) * 90.0f, 0.0f, 80.0f));
+            DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{255, 250, 240, litA});
+        }
+        if (sceneFadeAlpha > 0.01f) {
+            DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(Color{6, 10, 14, 255}, sceneFadeAlpha));
+        }
+        lf::ui::UiSystemV32::Instance().DrawToasts(GetScreenWidth(), GetScreenHeight(), cfg.uiScale);
+        lf::ui::UiSystemV32::Instance().DrawLoadingOverlay(GetScreenWidth(), GetScreenHeight(), elapsed);
         EndDrawing();
     }
 

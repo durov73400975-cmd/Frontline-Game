@@ -41,6 +41,7 @@ public:
     void SetPosition(Vector3 pos) { feetPos_ = pos; }
     void SetCursorLocked(bool locked);
     void AddCredits(int amount) { credits_ += amount; }
+    void SetCredits(int amount) { credits_ = amount < 0 ? 0 : amount; }
     bool SpendCredits(int amount);
 
     // Етап 8: медична система (кровотеча, бинти, морфін, поранення ніг)

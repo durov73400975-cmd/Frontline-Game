@@ -4,6 +4,9 @@
 #include "world_assets.hpp"
 #include "world_streaming.hpp"
 #include "civilian_traffic.hpp"
+#include "civilian_drive.hpp"
+#include "interiors.hpp"
+#include "prop_library.hpp"
 #include "async_streaming.hpp"
 #include "regions.hpp"
 #include "regions_detail.hpp"
@@ -26,21 +29,35 @@ static float sSprintBlend = 0.0f;  // 0..1 smooth sprint cant blend
 static lf::world::WorldAssetManager sWorldAssets;
 static lf::world::WorldStreamer sWorldStreamer(64.0f);
 static lf::world::CivilianTrafficSystem sTraffic;
+static lf::world::CivilianDriveSystem sCivDrive;
+static lf::world::InteriorSystem sInteriors;
+static lf::world::PropLibraryManager sPropLibrary;
 static lf::world::AsyncChunkLoader sAsyncLoader;
 static std::unordered_map<uint64_t, lf::world::LoadedChunkData> sStreamedSectors;
 static inline uint64_t PackSectorKey(int cx, int cz) {
     return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
 }
 static std::vector<lf::world::WorldModelInstance> sRegionModels;
+static std::vector<lf::world::WorldModelInstance> sVisibleWorldBatch;
+struct OccluderWedge {
+    float dx = 0.0f;
+    float dz = 0.0f;
+    float dist = 0.0f;
+    float sinHalfAng = 0.0f;
+    float radius = 0.0f;
+};
+static std::vector<OccluderWedge> sOccluders;
 static std::string sLoadedRegionId;
 
 void EnsureRegionModelsAndChunks(const lf::world::Terrain& terrain) {
     if (!sWorldAssets.IsLoaded()) {
         sWorldAssets.LoadAll();
+        sPropLibrary.LoadAll(sWorldAssets.GetPbrShader(), sWorldAssets.HasPbrShader());
     }
     const std::string& id = terrain.GetMapId();
     if (sLoadedRegionId != id) {
         sLoadedRegionId = id;
+        sWorldAssets.SetActiveRegion(id);
         sRegionModels.clear();
         sStreamedSectors.clear();
         sAsyncLoader.ClearRequested();
@@ -52,6 +69,9 @@ void EnsureRegionModelsAndChunks(const lf::world::Terrain& terrain) {
         }
         sWorldStreamer.Rebuild(terrain.GetBoxes(), sRegionModels);
         sTraffic.BuildForRegion(id, [&](float x, float z) { return terrain.GetHeightAt(x, z); });
+        sCivDrive.BuildForRegion(id, [&](float x, float z) { return terrain.GetHeightAt(x, z); });
+        sInteriors.BuildForRegion(id, terrain.GetHeightAt(0.0f, 0.0f));
+        sPropLibrary.PopulateWorldProps(id, [&](float x, float z) { return terrain.GetHeightAt(x, z); });
         if (!sAsyncLoader.IsRunning()) sAsyncLoader.Start("assets/world_chunks");
     }
 }
@@ -740,8 +760,79 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
                          const lf::net::NetworkClient* net) {
     if (!characters_.IsInitialized()) characters_.Init();
     characters_.ResetFrameStats();
+    float dtCiv = std::min(0.05f, GetFrameTime());
+    const bool isNightPre = env.GetLightMultiplier() < 0.72f;
+    // v26: Civilian vehicle camera / input / physics update before camera setup
+    {
+        auto resolveCivObstacle = [&](Vector3& pos, float radius) -> bool {
+            bool hit = false;
+            if (sPropLibrary.ResolveCircleCollision(pos, radius)) hit = true;
+            const auto& boxes = terrain.GetBoxes();
+            for (const auto& b : boxes) {
+                if (b.isRoof || b.destroyed || b.decor) continue;
+                if (b.center.y + b.size.y * 0.5f < pos.y + 0.1f) continue;
+                if (b.center.y - b.size.y * 0.5f > pos.y + 2.8f) continue;
+                if (b.shape == 1) {
+                    float minD = radius + b.size.x * 0.5f;
+                    float dx = pos.x - b.center.x;
+                    float dz = pos.z - b.center.z;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 < minD * minD && d2 > 1e-6f) {
+                        float d = std::sqrt(d2);
+                        float push = minD - d;
+                        pos.x += (dx / d) * push;
+                        pos.z += (dz / d) * push;
+                        hit = true;
+                    }
+                } else {
+                    float hx = b.size.x * 0.5f;
+                    float hz = b.size.z * 0.5f;
+                    float cx = std::clamp(pos.x, b.center.x - hx, b.center.x + hx);
+                    float cz = std::clamp(pos.z, b.center.z - hz, b.center.z + hz);
+                    float dx = pos.x - cx;
+                    float dz = pos.z - cz;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 < radius * radius && d2 > 1e-6f) {
+                        float d = std::sqrt(d2);
+                        float push = radius - d;
+                        pos.x += (dx / d) * push;
+                        pos.z += (dz / d) * push;
+                        hit = true;
+                    }
+                }
+            }
+            return hit;
+        };
+        if (sCivDrive.OccupiesPlayer()) {
+            if (lf::touch::KeyPressed(KEY_C)) sCivDrive.CycleCameraMode();
+            if (lf::touch::KeyPressed(KEY_V)) sCivDrive.CycleSensitivityPreset();
+            if (lf::touch::KeyPressed(KEY_O)) sCivDrive.CycleMobileLayout();
+            if (lf::touch::KeyPressed(KEY_L)) sCivDrive.ToggleHeadlights();
+            if (lf::touch::KeyPressed(KEY_N)) sCivDrive.ToggleManualTransmission();
+            if (lf::touch::KeyPressed(KEY_J)) sCivDrive.ToggleParkMode();
+        }
+        Vector2 lookDelta = GetMouseDelta();
+        if (lf::touch::Enabled()) {
+            Vector2 tl = lf::touch::Look();
+            lookDelta.x += tl.x * 1.4f;
+            lookDelta.y += tl.y * 1.4f;
+        }
+        float scrollDelta = GetMouseWheelMove();
+        sCivDrive.Update(dtCiv,
+                         [&](float x, float z) { return terrain.GetHeightAt(x, z); },
+                         resolveCivObstacle,
+                         env.GetWetness(),
+                         isNightPre,
+                         player.GetPosition(),
+                         lookDelta,
+                         scrollDelta);
+    }
     Camera3D cam = vehicles.GetActiveCamera(player);
-    if (!vehicles.IsInDrone() && !vehicles.IsInVehicle() && !player.IsAiming()) {
+    Camera3D civCam{};
+    const bool usingCivCam = !vehicles.IsInDrone() && sCivDrive.GetActiveCamera(civCam);
+    if (usingCivCam) {
+        cam = civCam;
+    } else if (!vehicles.IsInDrone() && !vehicles.IsInVehicle() && !player.IsAiming()) {
         cam.fovy = cfg.fov;
     }
 
@@ -918,11 +1009,37 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
         }
     }
 
+    // v20: Auto-quality FPS governor (smoothly adjusts effective draw distance/LOD budget)
+    {
+        const float rawDt = std::min(GetFrameTime(), 0.05f);
+        fpsAccumTime_ += rawDt;
+        fpsAccumFrames_++;
+        if (fpsAccumTime_ >= 2.0f) {
+            const float avgFps = static_cast<float>(fpsAccumFrames_) / fpsAccumTime_;
+            if (cfg.autoQuality) {
+                const float target = (cfg.targetFps > 0) ? static_cast<float>(cfg.targetFps) : 60.0f;
+                if (avgFps < target * 0.80f && autoQualityScale_ > 0.70f) {
+                    autoQualityScale_ = std::max(0.70f, autoQualityScale_ - 0.06f);
+                } else if (avgFps > target * 0.96f && autoQualityScale_ < 1.0f) {
+                    autoQualityScale_ = std::min(1.0f, autoQualityScale_ + 0.04f);
+                }
+            } else {
+                autoQualityScale_ = 1.0f;
+            }
+            fpsAccumTime_ = 0.0f;
+            fpsAccumFrames_ = 0;
+        }
+    }
+    const float effMaxDist = maxDist * autoQualityScale_;
+    const float effMaxDistSq = effMaxDist * effMaxDist;
+    const float effFoliageMul = std::clamp(cfg.foliageDensity * autoQualityScale_, 0.35f, 1.4f);
+
     // Streamed chunk-based GLB world models (civilian vehicles, trains, streetlamps, trees, schools, hospitals)
     EnsureRegionModelsAndChunks(terrain);
+    sWorldAssets.SetQuality(cfg.pbrQuality, cfg.shadowQuality);
     const bool isNightOrDusk = (env.GetTimeOfDay() == lf::world::TimeOfDay::Night ||
                                 env.GetTimeOfDay() == lf::world::TimeOfDay::Dusk);
-    sWorldStreamer.Update(cam.position, maxDist);
+    sWorldStreamer.Update(cam.position, effMaxDist);
     sWorldStreamer.ResetStats();
     // Update PBR shader uniforms (sun, sky ambient, fog, rain wetness)
     const Vector3 sunDirLive = env.GetSunDirection();
@@ -937,7 +1054,7 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
     characters_.GetGltfManager().SetSceneLighting(
         sunDirLive, sunColLive, skyColLive, fogColLive, fogDensLive
     );
-    // Stream 1500x1500 m binary disk sectors around player (3x3 active ring) + evict far sectors
+    // Stream 1500x1500 m binary disk sectors around player (3x3 active ring) + frame-paced ingest + RAM budget eviction
     const int pSecX = static_cast<int>(std::floor(cam.position.x / 1500.0f));
     const int pSecZ = static_cast<int>(std::floor(cam.position.z / 1500.0f));
     for (int dz = -1; dz <= 1; ++dz) {
@@ -952,7 +1069,8 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
             }
         }
     }
-    for (auto& chunkData : sAsyncLoader.ConsumeReadyChunks()) {
+    const size_t ingestBudget = static_cast<size_t>(std::clamp(cfg.maxChunkUploadsPerFrame, 1, 6));
+    for (auto& chunkData : sAsyncLoader.ConsumeReadyChunks(ingestBudget)) {
         if (chunkData.mapId == terrain.GetMapId() && chunkData.loadedFromDisk) {
             sStreamedSectors[PackSectorKey(chunkData.cx, chunkData.cz)] = std::move(chunkData);
         }
@@ -965,6 +1083,23 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
             ++it;
         }
     }
+    const size_t maxSectors = static_cast<size_t>(std::clamp(cfg.maxResidentSectors, 5, 25));
+    while (sStreamedSectors.size() > maxSectors) {
+        auto farthest = sStreamedSectors.end();
+        int bestDist2 = -1;
+        for (auto it = sStreamedSectors.begin(); it != sStreamedSectors.end(); ++it) {
+            int ddx = it->second.cx - pSecX;
+            int ddz = it->second.cz - pSecZ;
+            int d2s = ddx * ddx + ddz * ddz;
+            if (d2s > bestDist2) {
+                bestDist2 = d2s;
+                farthest = it;
+            }
+        }
+        if (farthest == sStreamedSectors.end()) break;
+        sAsyncLoader.ForgetChunk(terrain.GetMapId(), farthest->second.cx, farthest->second.cz);
+        sStreamedSectors.erase(farthest);
+    }
     const auto HashProp = [](float x, float z, uint16_t mt) -> uint32_t {
         uint32_t hx = static_cast<uint32_t>(static_cast<int32_t>(std::floor(x * 0.5f))) * 73856093u;
         uint32_t hz = static_cast<uint32_t>(static_cast<int32_t>(std::floor(z * 0.5f))) * 19349663u;
@@ -974,25 +1109,96 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
         return h ^ (h >> 16);
     };
     const bool isBerdyansk = (terrain.GetMapId() == "berdyansk");
+    const float aspect = (GetScreenHeight() > 0) ? (static_cast<float>(GetScreenWidth()) / static_cast<float>(GetScreenHeight())) : 1.7778f;
+    const float halfVFovRad = (cam.fovy * 0.5f) * DEG2RAD;
+    const float halfHFovRad = std::atan(std::tan(halfVFovRad) * aspect) + 0.22f; // slight margin for large roofs
+    const float cosHalfHFov = std::cos(std::min(halfHFovRad, 1.48f));
+    const float viewXZLen = std::sqrt(viewDir.x * viewDir.x + viewDir.z * viewDir.z);
+    const float vfx = (viewXZLen > 1e-4f) ? (viewDir.x / viewXZLen) : 0.0f;
+    const float vfz = (viewXZLen > 1e-4f) ? (viewDir.z / viewXZLen) : -1.0f;
+
+    // Pass 1: Build lightweight angular occluder wedges from nearby large solid buildings
+    sOccluders.clear();
+    if (sOccluders.capacity() < 64) sOccluders.reserve(64);
+    if (cfg.occlusionCulling) {
+        constexpr float kOccMaxDistSq = 140.0f * 140.0f;
+        for (const auto& [k, sec] : sStreamedSectors) {
+            (void)k;
+            for (const auto& p : sec.props) {
+                auto mtype = static_cast<lf::world::WorldModelType>(p.modelType);
+                if (!lf::world::WorldAssetManager::IsOccluderType(mtype)) continue;
+                float pdx = p.x - cam.position.x;
+                float pdz = p.z - cam.position.z;
+                float d2 = pdx * pdx + pdz * pdz;
+                if (d2 < 100.0f || d2 > kOccMaxDistSq) continue;
+                float d = std::sqrt(d2);
+                if ((pdx * vfx + pdz * vfz) < d * cosHalfHFov) continue;
+                float occRad = lf::world::WorldAssetManager::GetModelRadius(mtype) * 0.55f;
+                sOccluders.push_back(OccluderWedge{pdx / d, pdz / d, d, std::clamp(occRad / d, 0.02f, 0.55f), occRad});
+                if (sOccluders.size() >= 64) break;
+            }
+            if (sOccluders.size() >= 64) break;
+        }
+    }
+
+    // Pass 2: Frustum cull, occlusion cull, distance LOD, and collect into reusable batch
+    sVisibleWorldBatch.clear();
+    if (sVisibleWorldBatch.capacity() < 512) sVisibleWorldBatch.reserve(512);
+    int culledModels = 0;
+    int occludedModels = 0;
+    const float benchLodSq = (140.0f * effFoliageMul) * (140.0f * effFoliageMul);
+    const float bushLodSq = (175.0f * effFoliageMul) * (175.0f * effFoliageMul);
+    const float lampLodSq = (260.0f * autoQualityScale_) * (260.0f * autoQualityScale_);
+    const float treeMidLodSq = (320.0f * effFoliageMul) * (320.0f * effFoliageMul);
+
     for (const auto& [k, sec] : sStreamedSectors) {
         (void)k;
         for (const auto& p : sec.props) {
             float pdx = p.x - cam.position.x;
             float pdz = p.z - cam.position.z;
             float d2 = pdx * pdx + pdz * pdz;
-            if (d2 > maxDistSq) continue;
-
-            // Fast dot-product frustum cull (keep nearby props within 28 m regardless of angle)
-            if (d2 > 784.0f) {
-                float fwdDot = pdx * viewDir.x + pdz * viewDir.z;
-                if (fwdDot < -24.0f) continue;
-            }
+            if (d2 > effMaxDistSq) { culledModels++; continue; }
 
             auto mtype = static_cast<lf::world::WorldModelType>(p.modelType);
-            // Distance-tier LOD for small street props (better FPS on weak PCs & Android)
-            if (mtype == lf::world::WorldModelType::Bench && d2 > 140.0f * 140.0f) continue;
+            const float propRad = lf::world::WorldAssetManager::GetModelRadius(mtype);
+
+            // Real FOV-cone frustum cull (keep nearby props within 28 m regardless of angle)
+            if (d2 > 784.0f) {
+                float fwdDot = pdx * vfx + pdz * vfz;
+                if (fwdDot < -propRad) { culledModels++; continue; }
+                float distXZ = std::sqrt(d2);
+                if (fwdDot < distXZ * cosHalfHFov - propRad) { culledModels++; continue; }
+            }
+
+            // Distance-tier LOD for small street props & dense flora (scaled by preset/auto-quality)
+            if (mtype == lf::world::WorldModelType::Bench && d2 > benchLodSq) { culledModels++; continue; }
+            if ((mtype == lf::world::WorldModelType::BushCluster || mtype == lf::world::WorldModelType::RockBoulder) &&
+                d2 > bushLodSq) { culledModels++; continue; }
             if ((mtype == lf::world::WorldModelType::StreetLamp || mtype == lf::world::WorldModelType::BusStop) &&
-                d2 > 260.0f * 260.0f) continue;
+                d2 > lampLodSq) { culledModels++; continue; }
+            if (cfg.lowGraphics && (mtype == lf::world::WorldModelType::TreeBirch || mtype == lf::world::WorldModelType::TreePoplar) &&
+                d2 > treeMidLodSq) { culledModels++; continue; }
+
+            // Angular occlusion culling for small/medium objects hidden behind nearby solid buildings
+            if (cfg.occlusionCulling && !sOccluders.empty() && d2 > 625.0f &&
+                !lf::world::WorldAssetManager::IsOccluderType(mtype)) {
+                float distXZ = std::sqrt(d2);
+                float nx = pdx / distXZ;
+                float nz = pdz / distXZ;
+                bool hidden = false;
+                for (const auto& occ : sOccluders) {
+                    if (distXZ <= occ.dist + occ.radius + 4.0f) continue;
+                    float dot = nx * occ.dx + nz * occ.dz;
+                    if (dot > 0.90f) {
+                        float crossAbs = std::fabs(nx * occ.dz - nz * occ.dx);
+                        if (crossAbs + (propRad / distXZ) * 0.65f < occ.sinHalfAng) {
+                            hidden = true;
+                            break;
+                        }
+                    }
+                }
+                if (hidden) { occludedModels++; culledModels++; continue; }
+            }
 
             uint32_t h = HashProp(p.x, p.z, p.modelType);
             float h01 = static_cast<float>(h & 0xFFFFu) / 65535.0f;
@@ -1076,14 +1282,105 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
             inst.tint = tint;
             inst.nightGlow = (inst.type == lf::world::WorldModelType::StreetLamp ||
                               inst.type == lf::world::WorldModelType::Shop ||
-                              inst.type == lf::world::WorldModelType::Hospital);
-            sWorldAssets.DrawInstance(inst, lightMul, isNightOrDusk);
+                              inst.type == lf::world::WorldModelType::Hospital ||
+                              inst.type == lf::world::WorldModelType::Supermarket ||
+                              inst.type == lf::world::WorldModelType::GasStation ||
+                              inst.type == lf::world::WorldModelType::FireStation ||
+                              inst.type == lf::world::WorldModelType::ModernTower12F);
+            inst.lodTier = (d2 > 220.0f * 220.0f) ? 2 : ((d2 > 95.0f * 95.0f) ? 1 : 0);
+            sVisibleWorldBatch.push_back(inst);
         }
     }
+    sWorldAssets.DrawBatch(sVisibleWorldBatch, lightMul, isNightOrDusk, cfg.gpuInstancing);
+    lastRenderedModels_ = static_cast<int>(sVisibleWorldBatch.size());
+    lastCulledModels_ = culledModels;
+    lastOccludedModels_ = occludedModels;
     // Update & render moving civilian vehicles + multi-car trains
     sTraffic.Update(GetFrameTime(), [&](float x, float z) { return terrain.GetHeightAt(x, z); });
+    const float dtProp = GetFrameTime();
+    const Vector3 camFwdProp = {cam.target.x - cam.position.x, cam.target.y - cam.position.y, cam.target.z - cam.position.z};
+    if (lf::touch::KeyPressed(KEY_E)) {
+        Vector3 civExitPos = player.GetPosition();
+        if (!sCivDrive.TryToggleEnterExit(player.GetPosition(), civExitPos, 4.5f)) {
+            if (!sInteriors.InteractNearest(cam.position, 3.6f, &sPropLibrary)) {
+                sPropLibrary.ToggleOpenNearest(sPropLibrary.GetWorldProps(), cam.position, 3.6f);
+            }
+        }
+    }
+    if (IsKeyPressed(KEY_F)) {
+        if (!sInteriors.InteractInspectNearest(cam.position, 3.6f, &sPropLibrary)) {
+            sPropLibrary.ToggleInspectNearest(sPropLibrary.GetWorldProps(), cam.position, 3.6f);
+        }
+    }
+    if (IsKeyPressed(KEY_R)) {
+        if (!sInteriors.InteractUseNearest(cam.position, 3.6f, &sPropLibrary)) {
+            sPropLibrary.ToggleUseNearest(sPropLibrary.GetWorldProps(), cam.position, 3.6f);
+        }
+    }
+    if (IsKeyPressed(KEY_G)) {
+        if (!sInteriors.InteractCarryNearest(cam.position, 3.6f, &sPropLibrary)) {
+            sPropLibrary.ToggleCarryNearest(sPropLibrary.GetWorldProps(), cam.position, 3.6f,
+                                            [&](float x, float z) { return terrain.GetHeightAt(x, z); });
+        }
+    }
+    sInteriors.Update(dtProp, cam.position, camFwdProp, &sPropLibrary);
+    sPropLibrary.Update(dtProp, cam.position, camFwdProp, [&](float x, float z) { return terrain.GetHeightAt(x, z); });
+    sInteriors.Render(cam.position, 48.0f, lightMul, &sPropLibrary, isNightOrDusk);
+    sPropLibrary.Render(cam.position, lightMul, isNightOrDusk);
     sTraffic.Render(sWorldAssets, lightMul, isNightOrDusk, cam.position, maxDist);
+    sCivDrive.Render(sWorldAssets, lightMul, isNightOrDusk, cam.position, maxDist);
+    // Dynamic rain puddles reflecting sky color around player when ground wetness > 0.35
+    if (env.GetWetness() > 0.35f) {
+        const float pudAlphaF = std::clamp((env.GetWetness() - 0.35f) / 0.65f, 0.0f, 1.0f);
+        const unsigned char pudA = static_cast<unsigned char>(36.0f + pudAlphaF * 68.0f);
+        const Color pudCol{
+            static_cast<unsigned char>(std::clamp(skyColLive.r * 0.72f + 18.0f, 20.0f, 220.0f)),
+            static_cast<unsigned char>(std::clamp(skyColLive.g * 0.76f + 22.0f, 24.0f, 228.0f)),
+            static_cast<unsigned char>(std::clamp(skyColLive.b * 0.85f + 28.0f, 30.0f, 240.0f)),
+            pudA
+        };
+        const int baseGx = static_cast<int>(std::floor(cam.position.x / 22.0f));
+        const int baseGz = static_cast<int>(std::floor(cam.position.z / 22.0f));
+        for (int dz = -1; dz <= 2; ++dz) {
+            for (int dx = -1; dx <= 2; ++dx) {
+                int gx = baseGx + dx;
+                int gz = baseGz + dz;
+                uint32_t ph = static_cast<uint32_t>(gx * 73856093 ^ gz * 19349663);
+                if ((ph & 3u) != 0u) continue;
+                float px = (static_cast<float>(gx) + 0.25f + 0.5f * ((ph >> 4) & 0xFF) / 255.0f) * 22.0f;
+                float pz = (static_cast<float>(gz) + 0.25f + 0.5f * ((ph >> 12) & 0xFF) / 255.0f) * 22.0f;
+                float rad = 1.6f + 1.9f * ((ph >> 20) & 0xFF) / 255.0f;
+                float py = terrain.GetHeightAt(px, pz) + 0.045f;
+                DrawCylinder({px, py, pz}, rad, rad * 0.96f, 0.02f, 10, pudCol);
+            }
+        }
+    }
+    // Sun / Moon disc aligned with smooth EnvironmentSystem direction + lightning bolt during storms
+    {
+        float sl = std::sqrt(sunDirLive.x * sunDirLive.x + sunDirLive.y * sunDirLive.y + sunDirLive.z * sunDirLive.z);
+        if (sl > 1e-3f) {
+            Vector3 orbPos{
+                cam.position.x + (sunDirLive.x / sl) * 340.0f,
+                cam.position.y + (sunDirLive.y / sl) * 340.0f,
+                cam.position.z + (sunDirLive.z / sl) * 340.0f
+            };
+            float orbRad = (env.GetTimeOfDay() == lf::world::TimeOfDay::Night) ? 7.5f : 11.5f;
+            DrawSphereEx(orbPos, orbRad, 6, 8, sunColLive);
+        }
+        if (env.HasActiveLightningBolt()) {
+            float az = env.GetLightningAzimuth();
+            float bx = cam.position.x + std::cos(az) * 260.0f;
+            float bz = cam.position.z + std::sin(az) * 260.0f;
+            Vector3 top{bx, cam.position.y + 185.0f, bz};
+            Vector3 mid{bx + 14.0f, cam.position.y + 92.0f, bz - 10.0f};
+            Vector3 bot{bx - 8.0f, terrain.GetHeightAt(bx, bz), bz + 6.0f};
+            Color boltC{235, 242, 255, 255};
+            DrawLine3D(top, mid, boltC);
+            DrawLine3D(mid, bot, boltC);
+        }
+    }
     if (isNightOrDusk && env.GetWeather() != lf::world::WeatherType::Rain &&
+        env.GetWeather() != lf::world::WeatherType::Thunderstorm &&
         env.GetWeather() != lf::world::WeatherType::Fog) {
         // Subtle night starfield dome above player
         for (int si = 0; si < 32; ++si) {
@@ -1095,7 +1392,7 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
                 cam.position.y + std::sin(elev) * rad,
                 cam.position.z + std::sin(ang) * std::cos(elev) * rad
             };
-            DrawSphere(sp, 0.75f, Color{230, 236, 255, 190});
+            DrawSphereEx(sp, 0.75f, 4, 6, Color{230, 236, 255, 190});
         }
     }
     if (!sRegionModels.empty()) {
@@ -1115,7 +1412,11 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
 
     // World objects with Dynamic LOD, wind sway on foliage & fog blending
     const bool useWorldPbr = sWorldAssets.HasPbrShader();
-    if (useWorldPbr) BeginShaderMode(sWorldAssets.GetPbrShader());
+    if (useWorldPbr) {
+        sWorldAssets.DisablePbrMaps();
+        sWorldAssets.SetDefaultRoughness(0.78f);
+        BeginShaderMode(sWorldAssets.GetPbrShader());
+    }
     int rendered = 0, culled = 0;
     Vector3 camPos = cam.position;
     for (const auto& box : terrain.GetBoxes()) {
@@ -1697,6 +1998,62 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
     }
 
     EndMode3D();
+}
+
+
+void Renderer::OnPause() {
+    sAsyncLoader.SetPaused(true);
+}
+
+void Renderer::OnResume() {
+    sWorldAssets.InvalidateShaderCache();
+    sAsyncLoader.SetPaused(false);
+}
+
+int Renderer::GetResidentSectorCount() const {
+    return static_cast<int>(sStreamedSectors.size());
+}
+
+float Renderer::GetEstimatedVramMB() const {
+    return sWorldAssets.GetEstimatedVramMB();
+}
+
+void Renderer::DrawVehicleHud(int screenW, int screenH) const {
+    sCivDrive.RenderDashboardAndHud(screenW, screenH);
+}
+
+bool Renderer::ConsumeCivilianAudioEvents(float& outRpm, int& outEngCls,
+                                          bool& outGearShift, bool& outDoorOpen,
+                                          bool& outDoorClose, bool& outHorn,
+                                          float& outScreech, float& outThud,
+                                          bool& outWet) {
+    auto ev = sCivDrive.ConsumeAudioEvents();
+    outRpm = ev.engineRpmNorm;
+    outEngCls = ev.engineAudioClass;
+    outGearShift = ev.gearChanged;
+    outDoorOpen = ev.doorOpened;
+    outDoorClose = ev.doorClosed;
+    outHorn = ev.hornPressed;
+    outScreech = ev.tireScreechIntensity;
+    outThud = ev.suspensionThudIntensity;
+    outWet = ev.isWetSurface;
+    return sCivDrive.IsDriving() || ev.doorOpened || ev.doorClosed || ev.gearChanged ||
+           ev.hornPressed || ev.tireScreechIntensity > 0.05f || ev.suspensionThudIntensity > 0.05f;
+}
+
+void Renderer::Shutdown() {
+    sCivDrive.SaveParkingState();
+    sCivDrive.Clear();
+    sAsyncLoader.Stop();
+    sStreamedSectors.clear();
+    sVisibleWorldBatch.clear();
+    sOccluders.clear();
+    sRegionModels.clear();
+    sLoadedRegionId.clear();
+    sInteriors.Clear();
+    sPropLibrary.UnloadAll();
+    sWorldAssets.UnloadAll();
+    characters_.Shutdown();
 }
 
 } // namespace lf::render

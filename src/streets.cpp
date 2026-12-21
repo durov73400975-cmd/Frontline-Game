@@ -87,6 +87,22 @@ void DrawHighwaySegmentLocal(const Terrain& t, Vector3 cam, float reach,
         DrawLine3D({ax + ex, ya + 0.03f, az + ez}, {bx + ex, yb + 0.03f, bz + ez}, shoulder);
         DrawLine3D({ax - ex, ya + 0.03f, az - ez}, {bx - ex, yb + 0.03f, bz - ez}, shoulder);
 
+        // Steel highway guardrails / crash barriers on outer shoulders (culled to 120 m)
+        if (halfWidth >= 6.8f &&
+            (ax - cam.x) * (ax - cam.x) + (az - cam.z) * (az - cam.z) < 120.0f * 120.0f) {
+            float gx = -uz * (halfWidth + 0.75f);
+            float gz =  ux * (halfWidth + 0.75f);
+            Color railCol = Lit(172, 178, 184, light);
+            Color postCol = Lit(108, 114, 120, light);
+            for (float side : {-1.0f, 1.0f}) {
+                DrawLine3D({ax + gx * side, ya + 0.56f, az + gz * side},
+                           {bx + gx * side, yb + 0.56f, bz + gz * side}, railCol);
+                DrawLine3D({ax + gx * side, ya + 0.38f, az + gz * side},
+                           {bx + gx * side, yb + 0.38f, bz + gz * side}, railCol);
+                DrawCylinder({ax + gx * side, ya - 0.08f, az + gz * side}, 0.06f, 0.06f, 0.72f, 5, postCol);
+            }
+        }
+
         // Dashed center line
         if (static_cast<int>(t0 / kSeg) % 2 == 0) {
             float m0 = t0 + 2.0f, m1 = std::min(t1 - 2.0f, t0 + 10.0f);
@@ -146,7 +162,7 @@ void DrawStreets(const Terrain& t, Vector3 cam, float reach, float light) {
         }
     }
 
-    // Pedestrian crosswalk stripes at central intersection
+    // Pedestrian crosswalk stripes at central intersection + live 3D traffic light gantries
     if (!far(0.0f, 0.0f)) {
         for (int k = -3; k <= 3; ++k) {
             float off = static_cast<float>(k) * 1.4f;
@@ -155,10 +171,82 @@ void DrawStreets(const Terrain& t, Vector3 cam, float reach, float light) {
             Flat(t, 8.2f, off - 0.32f, 11.4f, off + 0.32f, 0.10f, mark);
             Flat(t, -11.4f, off - 0.32f, -8.2f, off + 0.32f, 0.10f, mark);
         }
+        // Secondary crosswalks at nearby avenue crossings
+        for (float ax : {-120.0f, 120.0f}) {
+            if (!far(ax, 0.0f)) {
+                for (int k = -2; k <= 2; ++k) {
+                    float off = static_cast<float>(k) * 1.5f;
+                    Flat(t, ax + off - 0.30f, -9.2f, ax + off + 0.30f, -6.4f, 0.10f, mark);
+                    Flat(t, ax + off - 0.30f, 6.4f, ax + off + 0.30f, 9.2f, 0.10f, mark);
+                }
+            }
+        }
+        // Live cycling 3D traffic light gantries at the 4 corners of the central intersection
+        const float cycle = static_cast<float>(std::fmod(GetTime(), 14.0));
+        const bool nsGreen  = (cycle < 5.5f);
+        const bool nsYellow = (cycle >= 5.5f && cycle < 7.0f);
+        const bool ewGreen  = (cycle >= 7.0f && cycle < 12.5f);
+        const bool ewYellow = (cycle >= 12.5f);
+        const Color poleC = Lit(56, 62, 68, light);
+        const Color headC = Lit(32, 34, 38, light);
+        const Color dimR{75, 22, 22, 255}, dimY{78, 66, 20, 255}, dimG{20, 74, 32, 255};
+        const Color onR{255, 58, 48, 255}, onY{255, 212, 46, 255}, onG{54, 240, 108, 255};
+        struct Corner { float x, z, armDx, armDz; bool ns; };
+        const Corner corners[4] = {
+            { 10.6f,  10.6f, -3.2f,  0.0f, true},
+            {-10.6f, -10.6f,  3.2f,  0.0f, true},
+            {-10.6f,  10.6f,  0.0f, -3.2f, false},
+            { 10.6f, -10.6f,  0.0f,  3.2f, false},
+        };
+        for (const auto& c : corners) {
+            float cy = t.GetHeightAt(c.x, c.z);
+            DrawCylinder({c.x, cy, c.z}, 0.11f, 0.14f, 5.4f, 6, poleC);
+            Vector3 armEnd{c.x + c.armDx, cy + 5.15f, c.z + c.armDz};
+            DrawLine3D({c.x, cy + 5.15f, c.z}, armEnd, poleC);
+            DrawCube({armEnd.x, armEnd.y - 0.15f, armEnd.z}, 0.36f, 0.96f, 0.36f, headC);
+            bool isG = c.ns ? nsGreen : ewGreen;
+            bool isY = c.ns ? nsYellow : ewYellow;
+            bool isR = !isG && !isY;
+            DrawSphereEx({armEnd.x, armEnd.y + 0.16f, armEnd.z + 0.19f}, 0.10f, 4, 5, isR ? onR : dimR);
+            DrawSphereEx({armEnd.x, armEnd.y - 0.14f, armEnd.z + 0.19f}, 0.10f, 4, 5, isY ? onY : dimY);
+            DrawSphereEx({armEnd.x, armEnd.y - 0.44f, armEnd.z + 0.19f}, 0.10f, 4, 5, isG ? onG : dimG);
+        }
     }
 
-    // Dynamic camera-local radial highways across full 36x36 km regional theater
+    // Dynamic camera-local radial highways + railway level crossings across all 3 regions
     const std::string& mapId = t.GetMapId();
+    if (regions::IsRegionalMap(mapId)) {
+        const float railZ = (mapId == "berdyansk") ? 86.0f : (mapId == "kharkiv" ? 36.0f : 96.0f);
+        if (!far(0.0f, railZ)) {
+            const float blink = (std::fmod(GetTime(), 1.1) < 0.55);
+            const Color railSteel = Lit(124, 128, 134, light);
+            const Color tieWood = Lit(82, 62, 46, light);
+            const Color barRed = Lit(214, 48, 42, light);
+            const Color barWht = Lit(236, 234, 228, light);
+            for (float rx = -96.0f; rx <= 96.0f; rx += 12.0f) {
+                float y0 = t.GetHeightAt(rx, railZ) + 0.11f;
+                float y1 = t.GetHeightAt(rx + 12.0f, railZ) + 0.11f;
+                DrawLine3D({rx, y0, railZ - 0.78f}, {rx + 12.0f, y1, railZ - 0.78f}, railSteel);
+                DrawLine3D({rx, y0, railZ + 0.78f}, {rx + 12.0f, y1, railZ + 0.78f}, railSteel);
+                for (float tx = rx; tx < rx + 12.0f; tx += 2.0f) {
+                    Flat(t, tx - 0.14f, railZ - 1.15f, tx + 0.14f, railZ + 1.15f, 0.06f, tieWood);
+                }
+            }
+            // Twin crossing gates & alternating flashing beacons straddling the main avenue
+            for (float side : {-1.0f, 1.0f}) {
+                float gx = 8.4f * side;
+                float gz = railZ + 3.2f * side;
+                float gy = t.GetHeightAt(gx, gz);
+                DrawCylinder({gx, gy, gz}, 0.12f, 0.14f, 2.8f, 6, Lit(198, 198, 196, light));
+                DrawCube({gx - 3.0f * side, gy + 1.05f, gz}, 5.8f, 0.16f, 0.12f, barRed);
+                DrawCube({gx - 3.0f * side, gy + 1.05f, gz + 0.02f}, 2.4f, 0.17f, 0.13f, barWht);
+                Color bA = blink ? Color{255, 48, 36, 255} : Color{80, 22, 22, 255};
+                Color bB = blink ? Color{80, 22, 22, 255} : Color{255, 48, 36, 255};
+                DrawSphereEx({gx - 0.30f, gy + 2.65f, gz}, 0.14f, 4, 5, bA);
+                DrawSphereEx({gx + 0.30f, gy + 2.65f, gz}, 0.14f, 4, 5, bB);
+            }
+        }
+    }
     if (regions::IsRegionalMap(mapId)) {
         const auto& settlements = regions::GetSettlements(mapId);
         for (const auto& s : settlements) {

@@ -1,7 +1,10 @@
 #include "async_streaming.hpp"
 
+#include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include "raylib.h"
 
 namespace lf::world {
 
@@ -22,6 +25,7 @@ std::string AsyncChunkLoader::MakePath(const std::string& root, const std::strin
 void AsyncChunkLoader::Start(const std::string& cacheRoot) {
     if (running_.load()) return;
     cacheRoot_ = cacheRoot;
+    paused_.store(false);
     running_.store(true);
     worker_ = std::thread(&AsyncChunkLoader::WorkerLoop, this);
 }
@@ -30,12 +34,21 @@ void AsyncChunkLoader::Stop() {
     if (!running_.load()) return;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        paused_.store(false);
         running_.store(false);
     }
     cv_.notify_all();
     if (worker_.joinable()) {
         worker_.join();
     }
+}
+
+void AsyncChunkLoader::SetPaused(bool paused) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        paused_.store(paused);
+    }
+    cv_.notify_all();
 }
 
 void AsyncChunkLoader::RequestChunk(const std::string& mapId, int cx, int cz) {
@@ -62,11 +75,20 @@ void AsyncChunkLoader::ClearRequested() {
     ready_.clear();
 }
 
-std::vector<LoadedChunkData> AsyncChunkLoader::ConsumeReadyChunks() {
+std::vector<LoadedChunkData> AsyncChunkLoader::ConsumeReadyChunks(size_t maxCount) {
     std::vector<LoadedChunkData> out;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        out.swap(ready_);
+        if (ready_.empty()) return out;
+        if (maxCount == 0 || ready_.size() <= maxCount) {
+            out.swap(ready_);
+        } else {
+            out.reserve(maxCount);
+            for (size_t i = 0; i < maxCount; ++i) {
+                out.push_back(std::move(ready_[i]));
+            }
+            ready_.erase(ready_.begin(), ready_.begin() + static_cast<std::ptrdiff_t>(maxCount));
+        }
     }
     return out;
 }
@@ -74,6 +96,11 @@ std::vector<LoadedChunkData> AsyncChunkLoader::ConsumeReadyChunks() {
 int AsyncChunkLoader::GetPendingCount() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return static_cast<int>(pending_.size());
+}
+
+int AsyncChunkLoader::GetReadyCount() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return static_cast<int>(ready_.size());
 }
 
 bool AsyncChunkLoader::WriteChunkFile(const std::string& cacheRoot,
@@ -107,38 +134,73 @@ void AsyncChunkLoader::WorkerLoop() {
         Request req{};
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            cv_.wait(lock, [this]() { return !pending_.empty() || !running_.load(); });
+            cv_.wait(lock, [this]() {
+                return !running_.load() || (!paused_.load() && !pending_.empty());
+            });
             if (!running_.load() && pending_.empty()) break;
+            if (paused_.load() || pending_.empty()) continue;
             req = std::move(pending_.front());
             pending_.pop();
         }
 
+        const auto t0 = std::chrono::steady_clock::now();
         LoadedChunkData data{};
         data.mapId = req.mapId;
         data.cx = req.cx;
         data.cz = req.cz;
+        uint64_t bytesRead = 0;
 
         std::string path = MakePath(cacheRoot_, req.mapId, req.cx, req.cz);
+#if defined(PLATFORM_ANDROID)
+        // On Android, assets/ live inside the APK zip and cannot be opened via std::ifstream.
+        int fileBytes = 0;
+        unsigned char* raw = LoadFileData(path.c_str(), &fileBytes);
+        if (raw != nullptr && fileBytes >= static_cast<int>(sizeof(AsyncChunkHeader))) {
+            bytesRead = static_cast<uint64_t>(fileBytes);
+            AsyncChunkHeader hdr{};
+            std::memcpy(&hdr, raw, sizeof(AsyncChunkHeader));
+            if (hdr.magic == 0x4B4E4843 && hdr.version == 1) {
+                data.baseHeight = hdr.baseHeight;
+                const size_t propsBytes = static_cast<size_t>(hdr.propCount) * sizeof(AsyncChunkProp);
+                if (hdr.propCount > 0 && hdr.propCount < 4096 &&
+                    static_cast<size_t>(fileBytes) >= sizeof(AsyncChunkHeader) + propsBytes) {
+                    data.props.resize(hdr.propCount);
+                    std::memcpy(data.props.data(), raw + sizeof(AsyncChunkHeader), propsBytes);
+                    data.loadedFromDisk = true;
+                } else if (hdr.propCount == 0) {
+                    data.loadedFromDisk = true;
+                }
+            }
+        }
+        if (raw != nullptr) UnloadFileData(raw);
+#else
         std::ifstream ifs(path, std::ios::binary);
         if (ifs.is_open()) {
             AsyncChunkHeader hdr{};
             if (ifs.read(reinterpret_cast<char*>(&hdr), sizeof(hdr)) &&
                 hdr.magic == 0x4B4E4843 && hdr.version == 1) {
+                bytesRead = sizeof(AsyncChunkHeader);
                 data.baseHeight = hdr.baseHeight;
                 if (hdr.propCount > 0 && hdr.propCount < 4096) {
                     data.props.resize(hdr.propCount);
-                    if (ifs.read(reinterpret_cast<char*>(data.props.data()),
-                                 static_cast<std::streamsize>(hdr.propCount * sizeof(AsyncChunkProp)))) {
+                    const auto propsBytes = static_cast<std::streamsize>(hdr.propCount * sizeof(AsyncChunkProp));
+                    if (ifs.read(reinterpret_cast<char*>(data.props.data()), propsBytes)) {
+                        bytesRead += static_cast<uint64_t>(propsBytes);
                         data.loadedFromDisk = true;
                     } else {
                         data.props.clear();
                     }
-                } else {
+                } else if (hdr.propCount == 0) {
                     data.loadedFromDisk = true;
                 }
             }
         }
+#endif
 
+        const auto t1 = std::chrono::steady_clock::now();
+        const float ms = std::chrono::duration<float, std::milli>(t1 - t0).count();
+        lastLoadMs_.store(ms);
+        if (bytesRead > 0) bytesLoaded_.fetch_add(bytesRead);
         loadedTotal_.fetch_add(1);
         {
             std::lock_guard<std::mutex> lock(mutex_);

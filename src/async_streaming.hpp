@@ -52,11 +52,13 @@ public:
 
     void Start(const std::string& cacheRoot = "assets/world_chunks");
     void Stop();
+    void SetPaused(bool paused);
 
     void RequestChunk(const std::string& mapId, int cx, int cz);
     void ForgetChunk(const std::string& mapId, int cx, int cz);
     void ClearRequested();
-    std::vector<LoadedChunkData> ConsumeReadyChunks();
+    // Consume up to maxCount ready chunks (0 = all) for frame-paced smooth loading.
+    std::vector<LoadedChunkData> ConsumeReadyChunks(size_t maxCount = 0);
 
     static bool WriteChunkFile(const std::string& cacheRoot,
                                const std::string& mapId,
@@ -64,7 +66,10 @@ public:
                                const std::vector<AsyncChunkProp>& props);
 
     int GetPendingCount() const;
+    int GetReadyCount() const;
     int GetLoadedTotal() const { return loadedTotal_.load(); }
+    uint64_t GetBytesLoaded() const { return bytesLoaded_.load(); }
+    float GetLastLoadMs() const { return lastLoadMs_.load(); }
     bool IsRunning() const { return running_.load(); }
 
 private:
@@ -86,7 +91,10 @@ private:
     std::unordered_set<std::string> requestedKeys_;
     std::vector<LoadedChunkData> ready_;
     std::atomic<bool> running_{false};
+    std::atomic<bool> paused_{false};
     std::atomic<int> loadedTotal_{0};
+    std::atomic<uint64_t> bytesLoaded_{0};
+    std::atomic<float> lastLoadMs_{0.0f};
 };
 
 } // namespace lf::world

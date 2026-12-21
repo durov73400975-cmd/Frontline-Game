@@ -1,4 +1,5 @@
 #include "ui_font.hpp"
+#include "ui_system_v32.hpp"
 #include <cmath>
 #include "menu.hpp"
 #include "vehicles.hpp"
@@ -88,6 +89,76 @@ bool DrawToggleRow(Rectangle rect, const char* label, bool value) {
 
 } // namespace
 
+void MenuScreen::SetPage(MenuPage p) {
+    if (page_ != p) {
+        page_ = p;
+        pageAnim_ = 0.0f;
+        uiClickPending_ = true;
+        if (p == MenuPage::Inventory) inventoryV29_.OnOpen();
+        if (p == MenuPage::Shop) shopV30_.OnOpen();
+        if (p == MenuPage::CharacterEditor) charEditorV31_.OnOpen();
+    }
+}
+
+bool MenuScreen::ConsumeUiAudio(bool& outHover, bool& outClick, bool& outBack) {
+    outHover = uiHoverPending_;
+    outClick = uiClickPending_;
+    outBack = uiBackPending_;
+    uiHoverPending_ = false;
+    uiClickPending_ = false;
+    uiBackPending_ = false;
+    return outHover || outClick || outBack;
+}
+
+void MenuScreen::DrawTacticalAvatar(int x, int y, int size, int avatarId) const {
+    static constexpr Color kBgCols[6] = {
+        {34, 52, 42, 255}, {32, 48, 66, 255}, {58, 44, 30, 255},
+        {48, 34, 48, 255}, {38, 46, 52, 255}, {62, 48, 34, 255}
+    };
+    static constexpr Color kAccCols[6] = {
+        {126, 214, 134, 255}, {92, 198, 238, 255}, {245, 196, 86, 255},
+        {222, 136, 176, 255}, {198, 212, 224, 255}, {240, 148, 68, 255}
+    };
+    int id = std::clamp(avatarId, 0, 5);
+    Color bg = kBgCols[id];
+    Color acc = kAccCols[id];
+    DrawRectangleRounded({static_cast<float>(x), static_cast<float>(y), static_cast<float>(size), static_cast<float>(size)}, 0.16f, 8, bg);
+    DrawRectangleRoundedLinesEx({static_cast<float>(x), static_cast<float>(y), static_cast<float>(size), static_cast<float>(size)}, 0.16f, 8, 2.0f, acc);
+    float cx = x + size * 0.5f;
+    float cy = y + size * 0.5f;
+    float r = size * 0.30f;
+    if (id == 0) {
+        // Shield / chevron
+        DrawTriangle({cx, cy - r}, {cx - r, cy + r * 0.5f}, {cx + r, cy + r * 0.5f}, acc);
+        DrawCircle(static_cast<int>(cx), static_cast<int>(cy + r * 0.15f), r * 0.25f, bg);
+    } else if (id == 1) {
+        // Crosshair
+        DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy), r, acc);
+        DrawLine(static_cast<int>(cx - r * 1.2f), static_cast<int>(cy), static_cast<int>(cx + r * 1.2f), static_cast<int>(cy), acc);
+        DrawLine(static_cast<int>(cx), static_cast<int>(cy - r * 1.2f), static_cast<int>(cx), static_cast<int>(cy + r * 1.2f), acc);
+    } else if (id == 2) {
+        // Twin chevrons
+        DrawLineEx({cx - r, cy + r * 0.2f}, {cx, cy - r * 0.6f}, 4.0f, acc);
+        DrawLineEx({cx, cy - r * 0.6f}, {cx + r, cy + r * 0.2f}, 4.0f, acc);
+        DrawLineEx({cx - r, cy + r * 0.7f}, {cx, cy - r * 0.1f}, 4.0f, acc);
+        DrawLineEx({cx, cy - r * 0.1f}, {cx + r, cy + r * 0.7f}, 4.0f, acc);
+    } else if (id == 3) {
+        // Diamond
+        DrawTriangle({cx, cy - r}, {cx - r, cy}, {cx + r, cy}, acc);
+        DrawTriangle({cx, cy + r}, {cx + r, cy}, {cx - r, cy}, Fade(acc, 0.75f));
+    } else if (id == 4) {
+        // Radar ring
+        DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy), r, acc);
+        DrawCircleLines(static_cast<int>(cx), static_cast<int>(cy), r * 0.55f, Fade(acc, 0.7f));
+        DrawLineEx({cx, cy}, {cx + r * 0.78f, cy - r * 0.55f}, 3.0f, acc);
+    } else {
+        // Wings / bar
+        DrawRectangle(static_cast<int>(cx - r), static_cast<int>(cy - 5), static_cast<int>(r * 2), 10, acc);
+        DrawCircle(static_cast<int>(cx), static_cast<int>(cy - r * 0.55f), r * 0.30f, acc);
+        DrawCircle(static_cast<int>(cx), static_cast<int>(cy + r * 0.55f), r * 0.24f, Fade(acc, 0.8f));
+    }
+}
+
 MenuAction MenuScreen::Draw(bool isPause,
                             lf::core::GameConfig& cfg,
                             lf::core::PlayerProfile& profile,
@@ -96,31 +167,73 @@ MenuAction MenuScreen::Draw(bool isPause,
                             const lf::world::Terrain& terrain,
                             const lf::gameplay::BotSystem& bots,
                             const lf::net::NetworkClient& net) {
-    g_uiScale = std::max(0.5f, std::min(GetScreenHeight() / 720.0f, GetScreenWidth() / 1100.0f));
+    g_uiScale = UiSystemV32::ComputeResponsiveScale(GetScreenWidth(), GetScreenHeight(), cfg.uiScale);
     Camera2D cam{};
     cam.zoom = g_uiScale;
     SetMouseScale(1.0f / g_uiScale, 1.0f / g_uiScale);
     BeginMode2D(cam);
     const int w = ViewW();
+    // Smooth animated transition between pages
+    pageAnim_ = std::min(1.0f, pageAnim_ + std::min(0.05f, GetFrameTime()) * 5.5f);
+    const float ease = 1.0f - (1.0f - pageAnim_) * (1.0f - pageAnim_);
+
+    // Sync lobby host identity
+    lobby_.SyncHostPlayer(profile.callsign.empty() ? cfg.playerName : profile.callsign,
+                          profile.GetLevel(), profile.avatarId);
+
     DrawBackdrop(isPause, page_ == MenuPage::Main);
     if (page_ != MenuPage::Main) {
-        DrawRectangleGradientH(0, 0, w, 62, Color{14, 20, 34, 250}, Color{30, 40, 62, 230});
+        DrawRectangleGradientH(0, 0, w, 62, Color{10, 16, 24, 248}, Color{20, 32, 42, 232});
         DrawRectangleGradientH(0, 62, w, 3, kGold, kCyan);
-        lf::ui::DrawTextU("LINIA FRONTA", 24, 16, 30, kGold);
-        const char* status = TextFormat("$%d   |   %d", player.GetCredits(), weapons.GetScore());
-        lf::ui::DrawTextU(status, w - lf::ui::MeasureTextU(status, 18) - 24, 22, 18, RAYWHITE);
+        lf::ui::DrawTextU("FRONTLINE  //  v27", 24, 17, 26, kGold);
+        const char* status = TextFormat("%s  •  Рів.%d  •  $%d  •  %s",
+                                        profile.callsign.c_str(), profile.GetLevel(),
+                                        player.GetCredits(), lobby_.GetServerStatusLabel());
+        lf::ui::DrawTextU(status, w - lf::ui::MeasureTextU(status, 15) - 24, 23, 15, RAYWHITE);
     }
 
     activeCfg_ = &cfg;
     activeCredits_ = player.GetCredits();
+    rlPushMatrix();
+    rlTranslatef((1.0f - ease) * 28.0f, 0.0f, 0.0f);
     MenuAction action = MenuAction::None;
     switch (page_) {
         case MenuPage::Main:      action = DrawMainPage(isPause, terrain, bots, net, profile); break;
+        case MenuPage::Lobby:     action = DrawLobbyPage(cfg, profile, terrain); break;
+        case MenuPage::Online:    action = DrawOnlinePage(cfg, profile, terrain, net); break;
         case MenuPage::Maps:      action = DrawMapsPage(terrain); break;
-        case MenuPage::Shop:      action = DrawShopPage(profile, player, weapons); break;
-        case MenuPage::Inventory: action = DrawInventoryPage(profile, player, weapons); break;
+        case MenuPage::Shop: {
+            bool backReq = false, weapShopReq = false, profChanged = false;
+            int cred = player.GetCredits();
+            shopV30_.Draw(ViewW(), ViewH(), profile, cred, inventoryV29_, backReq, weapShopReq, profChanged);
+            if (cred != player.GetCredits()) player.SetCredits(cred);
+            if (profChanged) action = MenuAction::SaveProfile;
+            if (weapShopReq) SetPage(MenuPage::ClassicWeaponShop);
+            else if (backReq) { SetPage(MenuPage::Main); action = MenuAction::SaveProfile; }
+            break;
+        }
+        case MenuPage::ClassicWeaponShop: action = DrawShopPage(profile, player, weapons); break;
+        case MenuPage::Inventory: {
+            bool backReq = false, classicReq = false;
+            inventoryV29_.Draw(ViewW(), ViewH(), profile, backReq, classicReq);
+            if (classicReq) SetPage(MenuPage::ClassicLoadout);
+            else if (backReq) { SetPage(MenuPage::Main); action = MenuAction::SaveProfile; }
+            break;
+        }
+        case MenuPage::ClassicLoadout: action = DrawInventoryPage(profile, player, weapons); break;
         case MenuPage::Settings:  action = DrawSettingsPage(cfg, net); break;
         case MenuPage::Stats:     action = DrawStatsPage(profile, weapons); break;
+        case MenuPage::CharacterEditor: {
+            bool backReq = false, profChanged = false;
+            charEditorV31_.Draw(ViewW(), ViewH(), profile, backReq, profChanged);
+            if (profChanged) action = MenuAction::SaveProfile;
+            if (backReq) SetPage(MenuPage::Stats);
+            break;
+        }
+    }
+    rlPopMatrix();
+    if (ease < 0.99f) {
+        DrawRectangle(0, 0, w, ViewH(), Fade(Color{6, 10, 14, 255}, (1.0f - ease) * 0.45f));
     }
     EndMode2D();
     SetMouseScale(1.0f, 1.0f);
@@ -132,116 +245,374 @@ MenuAction MenuScreen::DrawMainPage(bool isPause,
                                     const lf::gameplay::BotSystem& bots,
                                     const lf::net::NetworkClient& net,
                                     const lf::core::PlayerProfile& profile) {
-    using lf::core::Txt;
-    const int lang = activeCfg_ ? activeCfg_->language : 0;
-    auto say = [lang](const char* ua, const char* en, const char* ru) { return lang == 0 ? ua : (lang == 2 ? ru : en); };
-    static double opened = 0.0, lastSeen = -1.0;
-    const double now = GetTime();
-    if (now - lastSeen > 0.2) opened = now;
-    lastSeen = now;
-    const float age = static_cast<float>(now - opened);
+    (void)net;
     const int w = ViewW(), h = ViewH();
-    const Color orange{240, 138, 40, 255};
+    const float t = static_cast<float>(GetTime());
+    const float pulse = 0.5f + 0.5f * std::sin(t * 2.2f);
+    const bool isMobile =
+#if defined(PLATFORM_ANDROID)
+        true;
+#else
+        (w < 960);
+#endif
 
-    // Увесь лівий блок трохи нахилений, як на афіші
-    const Vector2 origin{80.0f, 390.0f};
-    const float tilt = -5.0f;
-    const Vector2 mouse = Vector2Rotate(Vector2Subtract(GetMousePosition(), origin), -tilt * DEG2RAD);
-    const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-    rlPushMatrix();
-    rlTranslatef(origin.x, origin.y, 0.0f);
-    rlRotatef(tilt, 0.0f, 0.0f, 1.0f);
+    // Subtle tactical scanlines & corner vignette
+    for (int sy = 0; sy < h; sy += 6) {
+        DrawRectangle(0, sy, w, 1, Color{0, 0, 0, 18});
+    }
+    DrawRectangleGradientH(0, 0, std::min(460, w), h, Color{8, 12, 18, 228}, Color{8, 12, 18, 0});
 
-    auto ribbon = [](float x, float y, float height, const char* text) {   // вертикальна смуга з підписом
-        DrawRectangleRec({x - 34, y, 26, height}, Color{12, 10, 9, 220});
-        DrawRectangleRec({x, y, 50, height}, Color{12, 10, 9, 235});
-        int size = 22;
-        while (size > 10 && lf::ui::MeasureTextU(text, size) > height - 16) --size;
-        rlPushMatrix();
-        rlTranslatef(x + 25 + size * 0.5f, y + (height - lf::ui::MeasureTextU(text, size)) * 0.5f, 0.0f);
-        rlRotatef(90.0f, 0.0f, 0.0f, 1.0f);
-        lf::ui::DrawTextU(text, 0, 0, size, Color{235, 228, 214, 255});
-        rlPopMatrix();
+    // Left glassmorphic tactical sidebar
+    const float sbX = 28.0f;
+    const float sbW = isMobile ? 350.0f : 372.0f;
+    const float sbY = 24.0f;
+    const float sbH = static_cast<float>(h - 48);
+    DrawRectangleRounded({sbX, sbY, sbW, sbH}, 0.04f, 10, Color{10, 16, 22, 222});
+    DrawRectangleRoundedLinesEx({sbX, sbY, sbW, sbH}, 0.04f, 10, 1.5f, Fade(kGoldDim, 0.72f));
+    DrawRectangle(static_cast<int>(sbX), static_cast<int>(sbY + 12), 4, static_cast<int>(sbH - 24), kGold);
+
+    // Branding header
+    lf::ui::DrawTextU("FRONTLINE", static_cast<int>(sbX + 22), static_cast<int>(sbY + 18), 40, Color{248, 240, 224, 255});
+    lf::ui::DrawTextU("TACTICAL SIMULATOR  //  v27", static_cast<int>(sbX + 24), static_cast<int>(sbY + 62), 13, kGold);
+    DrawRectangle(static_cast<int>(sbX + 22), static_cast<int>(sbY + 84), static_cast<int>(sbW - 44), 2, Fade(kGoldDim, 0.55f));
+
+    // Honest online status pill
+    Color stCol = (lobby_.GetServerState() == ServerInfraState::Connected) ? kGreenOk : Color{235, 164, 62, 255};
+    DrawRectangleRounded({sbX + 22, sbY + 96, sbW - 44, 26}, 0.35f, 8, Color{18, 24, 30, 235});
+    DrawCircle(static_cast<int>(sbX + 36), static_cast<int>(sbY + 109), 5.0f, Fade(stCol, 0.65f + 0.35f * pulse));
+    lf::ui::DrawTextU(lobby_.GetServerStatusLabel(), static_cast<int>(sbX + 48), static_cast<int>(sbY + 102), 12, stCol);
+
+    // Primary 6 buttons (exact requested set)
+    const float btnX = sbX + 22;
+    const float btnW = sbW - 44;
+    const float btnH = isMobile ? 54.0f : 49.0f;
+    const float gap = isMobile ? 9.0f : 8.0f;
+    float y = sbY + 136.0f;
+
+    if (isPause) {
+        if (DrawButton({btnX, y, btnW, btnH + 4}, "ПРОДОВЖИТИ БІЙ", kBtnAccent, kBtnAccHover, 20, kGold)) {
+            uiClickPending_ = true;
+            return MenuAction::StartOrResume;
+        }
+        y += btnH + gap + 4;
+    }
+
+    if (DrawButton({btnX, y, btnW, isPause ? btnH : btnH + 5},
+                   isPause ? "ЛОБІ / ОПЕРАЦІЯ" : "ГРАТИ",
+                   isPause ? kBtnBase : kBtnAccent,
+                   isPause ? kBtnHover : kBtnAccHover,
+                   isPause ? 18 : 22, kGold)) {
+        SetPage(MenuPage::Lobby);
+        return MenuAction::None;
+    }
+    y += (isPause ? btnH : btnH + 5) + gap;
+
+    if (DrawButton({btnX, y, btnW, btnH}, "ОНЛАЙН", Color{24, 46, 58, 242}, Color{36, 72, 92, 255}, 18, kCyan)) {
+        SetPage(MenuPage::Online);
+        return MenuAction::None;
+    }
+    y += btnH + gap;
+
+    if (DrawButton({btnX, y, btnW, btnH}, "НАВЧАННЯ", Color{28, 56, 40, 242}, Color{40, 84, 58, 255}, 18, kGreenOk)) {
+        uiClickPending_ = true;
+        return MenuAction::StartTraining;
+    }
+    y += btnH + gap;
+
+    if (DrawButton({btnX, y, btnW, btnH}, "НАЛАШТУВАННЯ", kBtnBase, kBtnHover, 18, Color{140, 170, 195, 220})) {
+        SetPage(MenuPage::Settings);
+        return MenuAction::None;
+    }
+    y += btnH + gap;
+
+    if (DrawButton({btnX, y, btnW, btnH}, "ПРОФІЛЬ", kBtnBase, kBtnHover, 18, Color{180, 190, 200, 220})) {
+        SetPage(MenuPage::Stats);
+        return MenuAction::None;
+    }
+    y += btnH + gap;
+
+    // Compact secondary row preserving Maps / Shop / Arsenal
+    const float subW = (btnW - 12.0f) / 3.0f;
+    if (DrawButton({btnX, y, subW, 38}, "КАРТИ", Color{22, 30, 38, 236}, Color{38, 52, 66, 255}, 14, kGoldDim)) {
+        SetPage(MenuPage::Maps);
+        return MenuAction::None;
+    }
+    if (DrawButton({btnX + subW + 6, y, subW, 38}, "МАГАЗИН", Color{22, 30, 38, 236}, Color{38, 52, 66, 255}, 14, kGoldDim)) {
+        SetPage(MenuPage::Shop);
+        return MenuAction::None;
+    }
+    if (DrawButton({btnX + (subW + 6) * 2, y, subW, 38}, "АРСЕНАЛ", Color{22, 30, 38, 236}, Color{38, 52, 66, 255}, 14, kGoldDim)) {
+        SetPage(MenuPage::Inventory);
+        return MenuAction::None;
+    }
+    y += 46.0f;
+
+    if (isPause) {
+        if (DrawButton({btnX, y, btnW, 38}, "ГОЛОВНЕ МЕНЮ", kBtnBase, kBtnHover, 15, Color{185, 160, 110, 220})) {
+            uiBackPending_ = true;
+            return MenuAction::ReturnToLobby;
+        }
+        y += 44.0f;
+    }
+
+    const float exitY = std::max(y, sbY + sbH - 58.0f);
+    if (DrawButton({btnX, exitY, btnW, 44}, "ВИХІД", kBtnDanger, kBtnDangHover, 17, Color{225, 92, 86, 220})) {
+        uiBackPending_ = true;
+        return MenuAction::ExitGame;
+    }
+
+    // Top-right floating Operator Card
+    const float cardW = 310.0f;
+    const float cardX = static_cast<float>(w) - cardW - 28.0f;
+    const float cardY = 24.0f;
+    DrawRectangleRounded({cardX, cardY, cardW, 92}, 0.08f, 10, Color{10, 16, 22, 214});
+    DrawRectangleRoundedLinesEx({cardX, cardY, cardW, 92}, 0.08f, 10, 1.5f, Fade(kCyan, 0.55f));
+    DrawTacticalAvatar(static_cast<int>(cardX + 14), static_cast<int>(cardY + 14), 64, profile.avatarId);
+    lf::ui::DrawTextU(profile.callsign.c_str(), static_cast<int>(cardX + 90), static_cast<int>(cardY + 14), 20, RAYWHITE);
+    lf::ui::DrawTextU(TextFormat("Рів.%d • %s", profile.GetLevel(), profile.GetRankTitle()),
+                      static_cast<int>(cardX + 90), static_cast<int>(cardY + 38), 14, kGold);
+    DrawStatBar(static_cast<int>(cardX + 90), static_cast<int>(cardY + 60), 198, 8, profile.GetLevelProgress(), kCyan);
+    lf::ui::DrawTextU(TextFormat("$%d   •   Арсенал: %d", activeCredits_, static_cast<int>(profile.ownedWeapons.size())),
+                      static_cast<int>(cardX + 90), static_cast<int>(cardY + 72), 12, kMuted);
+
+    // Bottom-right Active Operation Card
+    const auto& map = terrain.GetCurrentMapInfo();
+    const float opW = 340.0f;
+    const float opH = 148.0f;
+    const float opX = static_cast<float>(w) - opW - 28.0f;
+    const float opY = static_cast<float>(h) - opH - 24.0f;
+    DrawRectangleRounded({opX, opY, opW, opH}, 0.07f, 10, Color{10, 16, 22, 220});
+    DrawRectangleRoundedLinesEx({opX, opY, opW, opH}, 0.07f, 10, 1.5f, Fade(kGoldDim, 0.65f));
+    lf::ui::DrawTextU("АКТИВНА ОПЕРАЦІЯ", static_cast<int>(opX + 16), static_cast<int>(opY + 12), 12, kGold);
+    lf::ui::DrawTextU(map.displayName, static_cast<int>(opX + 16), static_cast<int>(opY + 30), 26, RAYWHITE);
+    lf::ui::DrawTextU(TextFormat("%s  •  %s", map.region, bots.GetModeName()),
+                      static_cast<int>(opX + 16), static_cast<int>(opY + 62), 14, kCyan);
+    lf::ui::DrawTextU(TextFormat("Час: %s  •  Погода: %s",
+                                 LobbySystem::GetTimeOfDayLabel(lobby_.Settings().timeOfDay),
+                                 LobbySystem::GetWeatherLabel(lobby_.Settings().weather)),
+                      static_cast<int>(opX + 16), static_cast<int>(opY + 82), 13, kMuted);
+    if (DrawButton({opX + 16, opY + 104, 150, 32}, "ШВИДКИЙ СТАРТ", kBtnAccent, kBtnAccHover, 14, kGold)) {
+        uiClickPending_ = true;
+        return MenuAction::StartOrResume;
+    }
+    if (DrawButton({opX + 174, opY + 104, 150, 32}, "ЗМІНИТИ КАРТУ", kBtnBase, kBtnHover, 14, kCyan)) {
+        SetPage(MenuPage::Maps);
+        return MenuAction::None;
+    }
+
+    return MenuAction::None;
+}
+
+MenuAction MenuScreen::DrawLobbyPage(lf::core::GameConfig& cfg,
+                                     lf::core::PlayerProfile& profile,
+                                     const lf::world::Terrain& terrain) {
+    (void)terrain;
+    const int w = ViewW(), h = ViewH();
+    const int panelW = std::min(1140, w - 48);
+    const int panelH = std::min(585, h - 98);
+    const int px = (w - panelW) / 2;
+    const int py = std::max(72, (h - panelH) / 2);
+
+    DrawRectangleRounded({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, kPanelBg);
+    DrawRectangleRoundedLinesEx({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, 1.5f, kGoldDim);
+
+    const auto* room = lobby_.GetActiveRoom();
+    lf::ui::DrawTextU("ТАКТИЧНЕ ЛОБІ ОПЕРАЦІЇ", px + 24, py + 16, 24, kGold);
+    lf::ui::DrawTextU(TextFormat("Кімната: %s  •  %s",
+                                 room ? room->code.c_str() : "ЛОКАЛЬНА",
+                                 lobby_.GetServerStatusLabel()),
+                      px + 24, py + 44, 13, kCyan);
+
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 112, 34}, "НАЗАД", kBtnBase, kBtnHover, 15)) {
+        uiBackPending_ = true;
+        SetPage(MenuPage::Main);
+        return MenuAction::None;
+    }
+
+    // Left column: Match parameters & Region selector
+    const float lx = static_cast<float>(px + 24);
+    const float lw = static_cast<float>(panelW * 0.44f);
+    float y = static_cast<float>(py + 78);
+
+    lf::ui::DrawTextU("РЕГІОН ТА КАРТА", static_cast<int>(lx), static_cast<int>(y), 14, kGold);
+    y += 22;
+    const char* regions[3] = {"berdyansk", "kharkiv", "donetsk"};
+    const float rw = (lw - 12.0f) / 3.0f;
+    for (int i = 0; i < 3; ++i) {
+        bool sel = (lobby_.Settings().regionId == regions[i]);
+        if (DrawButton({lx + i * (rw + 6), y, rw, 36},
+                       LobbySystem::GetRegionLabel(regions[i]),
+                       sel ? kBtnAccent : kBtnBase, sel ? kBtnAccHover : kBtnHover, 14,
+                       sel ? kGold : Color{90, 120, 140, 180})) {
+            lobby_.Settings().regionId = regions[i];
+            lobby_.RebuildParticipants();
+            pendingMapId_ = regions[i];
+            return MenuAction::SelectMap;
+        }
+    }
+    y += 46;
+
+    auto paramRow = [&](const char* label, const char* val) -> bool {
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 36, kCardBg);
+        DrawRectangleLines(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 36, Color{72, 92, 108, 170});
+        lf::ui::DrawTextU(label, static_cast<int>(lx + 12), static_cast<int>(y + 10), 14, kMuted);
+        bool clicked = DrawButton({lx + lw - 188, y + 4, 182, 28}, val, kBtnBase, kBtnHover, 14, kCyan);
+        y += 42;
+        return clicked;
     };
 
-    // Картка вибраної карти
-    const auto& map = terrain.GetCurrentMapInfo();
-    const Rectangle card{74, -278, 330, 128};
-    const bool onCard = CheckCollisionPointRec(mouse, card);
-    ribbon(0, card.y, card.height, say("КАРТА", "MAP", "КАРТА"));
-    DrawRectangleRec(card, onCard ? Color{255, 250, 240, 250} : Color{240, 234, 222, 235});
-    DrawRectangleRec({card.x, card.y + 94, card.width, 34}, Color{20, 17, 15, 245});
-    lf::ui::DrawTextU(map.displayName, 90, -262, 34, Color{30, 24, 20, 255});
-    lf::ui::DrawTextU(map.region, 90, -222, 15, Color{150, 70, 20, 255});
-    lf::ui::DrawTextU(map.sizeLabel, 90, -202, 14, Color{70, 60, 52, 255});
-    lf::ui::DrawTextU(say("Змінити карту", "Change map", "Сменить карту"), 90, -176, 16, RAYWHITE);
+    if (paramRow("Режим гри", LobbySystem::GetModeLabel(lobby_.Settings().mode))) lobby_.CycleMode();
+    if (paramRow("Кількість ботів", TextFormat("%d ботів", lobby_.Settings().botCount))) lobby_.CycleBotCount();
+    if (paramRow("Ліміт часу", TextFormat("%d хв", lobby_.Settings().timeLimitMin))) lobby_.CycleTimeLimit();
+    if (paramRow("Ліміт очок", TextFormat("%d очк.", lobby_.Settings().scoreLimit))) lobby_.CycleScoreLimit();
+    if (paramRow("Складність AI", LobbySystem::GetDifficultyLabel(lobby_.Settings().difficulty))) lobby_.CycleDifficulty();
+    if (paramRow("Час доби", LobbySystem::GetTimeOfDayLabel(lobby_.Settings().timeOfDay))) lobby_.CycleTimeOfDay();
+    if (paramRow("Погода", LobbySystem::GetWeatherLabel(lobby_.Settings().weather))) lobby_.CycleWeather();
+    if (paramRow("Сторона", lf::core::GetFactionShort(cfg.faction))) return MenuAction::CycleFaction;
 
-    static float anim[10] = {};
-    static int selected = 0;
-    int hit = -1;
-    const char* items[] = {
-        lf::core::Tr(lang, isPause ? Txt::Resume : Txt::Play),
-        lf::core::Tr(lang, Txt::Shop),
-        lf::core::Tr(lang, Txt::Inventory),
-        lf::core::Tr(lang, Txt::Settings),
-        lf::core::Tr(lang, Txt::Stats),
-        isPause ? lf::core::Tr(lang, Txt::ReturnLobby) : nullptr,
-        lf::core::Tr(lang, Txt::Exit)};
-    float y = -116.0f;
-    ribbon(0, y, isPause ? 366.0f : 318.0f, say("ОСНОВНЕ МЕНЮ", "MAIN MENU", "ОСНОВНОЕ МЕНЮ"));
-    for (int i = 0; i < 7; ++i) {
-        if (!items[i]) continue;
-        const float rowH = i == 0 ? 66.0f : 48.0f;
-        const Rectangle row{64, y, 400, rowH};
-        const bool hover = CheckCollisionPointRec(mouse, row);
-        if (hover) selected = i;
-        anim[i] += ((selected == i ? 1.0f : 0.0f) - anim[i]) * std::min(1.0f, GetFrameTime() * 14.0f);
-        const float k = std::clamp((age - i * 0.05f) / 0.3f, 0.0f, 1.0f);
-        const float x = 76.0f - (1.0f - k) * (1.0f - k) * 120.0f + anim[i] * 10.0f;
-        int size = i == 0 ? 50 : 36;
-        while (size > 18 && lf::ui::MeasureTextU(items[i], size) > 370) --size;
-        const float tw = static_cast<float>(lf::ui::MeasureTextU(items[i], size));
-        if (anim[i] > 0.02f) DrawRectangleRec({x - 12, y + 3, (tw + 58) * anim[i], rowH - 6}, Fade(orange, anim[i]));
-        const int ty = static_cast<int>(y + (rowH - size) * 0.5f);
-        if (selected != i) lf::ui::DrawTextU(items[i], static_cast<int>(x) + 2, ty + 3, size, Fade(BLACK, 0.6f * k));
-        lf::ui::DrawTextU(items[i], static_cast<int>(x), ty, size, Fade(selected == i ? Color{32, 20, 10, 255} : Color{240, 232, 218, 255}, k));
-        if (selected == i) {
-            const float ax = x + tw + 18, ay = y + rowH * 0.5f;
-            DrawLineEx({ax, ay - 11}, {ax + 11, ay}, 5.0f, RAYWHITE);
-            DrawLineEx({ax + 11, ay}, {ax, ay + 11}, 5.0f, RAYWHITE);
+    // Right column: Participants roster
+    const float rx = lx + lw + 24;
+    const float rwPanel = static_cast<float>(panelW) - lw - 72;
+    float ry = static_cast<float>(py + 78);
+    const auto& parts = lobby_.GetParticipants();
+    lf::ui::DrawTextU(TextFormat("УЧАСНИКИ (%d)", static_cast<int>(parts.size())), static_cast<int>(rx), static_cast<int>(ry), 14, kGold);
+    ry += 22;
+
+    const float listH = static_cast<float>(panelH - 210);
+    DrawRectangle(static_cast<int>(rx), static_cast<int>(ry), static_cast<int>(rwPanel), static_cast<int>(listH), Color{12, 18, 26, 235});
+    DrawRectangleLines(static_cast<int>(rx), static_cast<int>(ry), static_cast<int>(rwPanel), static_cast<int>(listH), Color{72, 92, 108, 180});
+
+    int maxShow = std::min(static_cast<int>(parts.size()), static_cast<int>((listH - 12) / 34));
+    for (int i = 0; i < maxShow; ++i) {
+        const auto& pt = parts[i];
+        int pyRow = static_cast<int>(ry + 6 + i * 34);
+        Color teamCol = (pt.team == 0) ? kGreenOk : Color{232, 104, 88, 255};
+        DrawRectangle(static_cast<int>(rx + 8), pyRow, static_cast<int>(rwPanel - 16), 30,
+                      pt.isHost ? Color{36, 52, 42, 235} : Color{20, 26, 34, 225});
+        DrawRectangle(static_cast<int>(rx + 8), pyRow, 4, 30, teamCol);
+        DrawTacticalAvatar(static_cast<int>(rx + 18), pyRow + 3, 24, pt.avatarId);
+        lf::ui::DrawTextU(pt.name.c_str(), static_cast<int>(rx + 50), pyRow + 7, 14, pt.isHost ? kGold : RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("Рів.%d", pt.level), static_cast<int>(rx + rwPanel - 180), pyRow + 7, 13, kMuted);
+        lf::ui::DrawTextU(pt.team == 0 ? "АЛЬФА" : "БРАВО", static_cast<int>(rx + rwPanel - 120), pyRow + 7, 12, teamCol);
+        lf::ui::DrawTextU(pt.ready ? "ГОТ" : "...", static_cast<int>(rx + rwPanel - 56), pyRow + 7, 12, pt.ready ? kGreenOk : kGold);
+    }
+    if (static_cast<int>(parts.size()) > maxShow) {
+        lf::ui::DrawTextU(TextFormat("+ ще %d ботів у ротації", static_cast<int>(parts.size()) - maxShow),
+                          static_cast<int>(rx + 16), static_cast<int>(ry + listH - 22), 12, kMuted);
+    }
+
+    // Footer notice & action buttons
+    const float fy = static_cast<float>(py + panelH - 72);
+    lf::ui::DrawTextU(lobby_.GetLastNotice().c_str(), px + 24, static_cast<int>(fy - 22), 12, kMuted);
+    charEditorV31_.DrawMiniSummary(static_cast<int>(lx), static_cast<int>(fy), static_cast<int>(lw), 46);
+    if (DrawButton({rx, fy, 170, 46}, "ГОТОВНІСТЬ", kBtnBase, kBtnHover, 16, kGreenOk)) {
+        lobby_.ToggleHostReady();
+    }
+    if (DrawButton({rx + 180, fy, 170, 46}, "ЗАПРОСИТИ ДРУГА", Color{28, 44, 58, 240}, Color{42, 68, 92, 255}, 14, kCyan)) {
+        lobby_.QueueFriendInvite(inviteInput_);
+    }
+    if (DrawButton({rx + rwPanel - 220, fy, 220, 46}, "ПОЧАТИ МАТЧ", kBtnAccent, kBtnAccHover, 19, kGold)) {
+        uiClickPending_ = true;
+        profile.matchesPlayed++;
+        return MenuAction::LaunchLobbyMatch;
+    }
+
+    return MenuAction::None;
+}
+
+MenuAction MenuScreen::DrawOnlinePage(lf::core::GameConfig& cfg,
+                                      lf::core::PlayerProfile& profile,
+                                      const lf::world::Terrain& terrain,
+                                      const lf::net::NetworkClient& net) {
+    (void)terrain;
+    (void)net;
+    const int w = ViewW(), h = ViewH();
+    const int panelW = std::min(1060, w - 48);
+    const int panelH = std::min(560, h - 102);
+    const int px = (w - panelW) / 2;
+    const int py = std::max(72, (h - panelH) / 2);
+
+    DrawRectangleRounded({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, kPanelBg);
+    DrawRectangleRoundedLinesEx({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, 1.5f, kCyan);
+
+    lf::ui::DrawTextU("ОНЛАЙН ТА КІМНАТИ", px + 24, py + 16, 24, kCyan);
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 112, 34}, "НАЗАД", kBtnBase, kBtnHover, 15)) {
+        uiBackPending_ = true;
+        SetPage(MenuPage::Main);
+        return MenuAction::None;
+    }
+
+    // Honest server status banner
+    DrawRectangleRounded({static_cast<float>(px + 24), static_cast<float>(py + 58), static_cast<float>(panelW - 48), 54}, 0.12f, 8, Color{58, 36, 18, 235});
+    DrawRectangleRoundedLinesEx({static_cast<float>(px + 24), static_cast<float>(py + 58), static_cast<float>(panelW - 48), 54}, 0.12f, 8, 1.5f, kGold);
+    lf::ui::DrawTextU("СТАТУС СЕРВЕРА: ОФЛАЙН  (ПОТРЕБУЄ ВИДІЛЕНОГО СЕРВЕРА)", px + 40, py + 68, 16, kGold);
+    lf::ui::DrawTextU("Ми не імітуємо справжній онлайн: створення та приєднання до кімнат нижче працює локально з ботами.",
+                      px + 40, py + 90, 13, RAYWHITE);
+
+    const float lx = static_cast<float>(px + 24);
+    const float lw = static_cast<float>(panelW - 48);
+    float y = static_cast<float>(py + 128);
+
+    // Actions row: Create room / Join by code / Invite friend
+    if (DrawButton({lx, y, 250, 44}, "+ СТВОРИТИ ЛОКАЛЬНУ КІМНАТУ", kBtnAccent, kBtnAccHover, 14, kGold)) {
+        std::string code = lobby_.CreateLocalRoom(profile.callsign.empty() ? cfg.playerName : profile.callsign, "");
+        joinCodeInput_ = code;
+        SetPage(MenuPage::Lobby);
+        return MenuAction::None;
+    }
+
+    // Editable room code box
+    Rectangle codeBox{lx + 266, y, 180, 44};
+    bool codeClick = CheckCollisionPointRec(GetMousePosition(), codeBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if (codeClick) { editingRoomCode_ = true; editingInvite_ = false; }
+    DrawRectangleRec(codeBox, editingRoomCode_ ? Color{28, 42, 56, 255} : kCardBg);
+    DrawRectangleLinesEx(codeBox, 1.5f, editingRoomCode_ ? kCyan : Color{90, 110, 128, 180});
+    lf::ui::DrawTextU(joinCodeInput_.c_str(), static_cast<int>(codeBox.x + 12), static_cast<int>(codeBox.y + 13), 16, RAYWHITE);
+    if (editingRoomCode_) {
+        int ch = GetCharPressed();
+        while (ch > 0) {
+            if (ch >= 32 && ch <= 125 && joinCodeInput_.size() < 12) joinCodeInput_.push_back(static_cast<char>(ch));
+            ch = GetCharPressed();
         }
-        if (hover && click) hit = i;
-        y += rowH;
+        if (IsKeyPressed(KEY_BACKSPACE) && !joinCodeInput_.empty()) joinCodeInput_.pop_back();
     }
-    rlPopMatrix();
-
-    if (click && onCard) page_ = MenuPage::Maps;
-    if (hit == 0) return MenuAction::StartOrResume;
-    if (hit == 1) page_ = MenuPage::Shop;
-    if (hit == 2) page_ = MenuPage::Inventory;
-    if (hit == 3) page_ = MenuPage::Settings;
-    if (hit == 4) page_ = MenuPage::Stats;
-    if (hit == 5) return MenuAction::ReturnToLobby;
-    if (hit == 6) return MenuAction::ExitGame;
-
-    lf::ui::DrawTextU("LINIA FRONTA", w - lf::ui::MeasureTextU("LINIA FRONTA", 46) - 48, 40, 46, Color{255, 244, 222, 255});
-    const char* info = TextFormat("$%d   •   %d/44", activeCredits_, static_cast<int>(profile.ownedWeapons.size()));
-    lf::ui::DrawTextU(info, w - lf::ui::MeasureTextU(info, 20) - 48, 92, 20, Color{255, 220, 160, 255});
-
-    // Режим, сторона, мова та мережа внизу праворуч
-    const float bw = 190.0f, x1 = w - bw * 2 - 58, x2 = w - bw - 48, y1 = h - 118.0f, y2 = h - 66.0f;
-    const Color base{22, 16, 12, 215}, over{120, 70, 28, 245};
-    if (DrawButton({x1, y1, bw, 42}, TextFormat("%s: %s", lf::core::Tr(lang, Txt::Mode), bots.GetModeName()), base, over, 16, orange))
-        return MenuAction::CycleMode;
-    if (DrawButton({x2, y1, bw, 42}, TextFormat("%s: %s", lf::core::Tr(lang, Txt::Faction), lf::core::GetFactionShort(activeCfg_ ? activeCfg_->faction : 0)), base, over, 16, orange))
-        return MenuAction::CycleFaction;
-    if (DrawButton({x1, y2, bw, 42}, lf::core::GetLanguageName(lang), base, over, 16, orange)) {
-        if (activeCfg_) activeCfg_->language = (lang + 1) % lf::core::kLangCount;
-        return MenuAction::ApplyGraphics;
+    if (DrawButton({lx + 454, y, 170, 44}, "ПРИЄДНАТИСЯ", Color{26, 56, 72, 240}, Color{38, 82, 108, 255}, 15, kCyan)) {
+        if (lobby_.JoinRoomByCode(joinCodeInput_, profile.callsign)) {
+            SetPage(MenuPage::Lobby);
+            return MenuAction::None;
+        }
     }
-    if (DrawButton({x2, y2, bw, 42}, TextFormat("NET: %s", net.GetModeLabel()), base, over, 16, orange))
-        return MenuAction::ToggleOnline;
 
+    if (DrawButton({lx + 636, y, lw - 636, 44}, "ЗАПРОСИТИ [ПОТРЕБУЄ СЕРВЕРА]", Color{42, 38, 46, 235}, Color{62, 52, 68, 255}, 13, Color{190, 150, 100, 220})) {
+        lobby_.QueueFriendInvite(inviteInput_);
+    }
+    y += 60;
+
+    // Available rooms table
+    lf::ui::DrawTextU("ДОСТУПНІ КІМНАТИ (ЛОКАЛЬНИЙ СПИСОК)", static_cast<int>(lx), static_cast<int>(y), 14, kGold);
+    y += 24;
+    const auto& rooms = lobby_.GetRooms();
+    for (size_t i = 0; i < rooms.size() && i < 6; ++i) {
+        const auto& r = rooms[i];
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
+        DrawRectangleLines(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, Color{70, 92, 110, 180});
+        lf::ui::DrawTextU(r.code.c_str(), static_cast<int>(lx + 14), static_cast<int>(y + 14), 15, kGold);
+        lf::ui::DrawTextU(r.name.c_str(), static_cast<int>(lx + 110), static_cast<int>(y + 14), 15, RAYWHITE);
+        lf::ui::DrawTextU(TextFormat("%s • %s • %d/%d",
+                                     LobbySystem::GetRegionLabel(r.regionId),
+                                     LobbySystem::GetModeLabel(r.mode),
+                                     r.currentPlayers, r.maxPlayers),
+                          static_cast<int>(lx + 420), static_cast<int>(y + 14), 14, kMuted);
+        if (DrawButton({lx + lw - 148, y + 6, 138, 32}, "ВІДКРИТИ", kBtnBase, kBtnHover, 14, kGreenOk)) {
+            lobby_.JoinRoomByCode(r.code, profile.callsign);
+            SetPage(MenuPage::Lobby);
+            return MenuAction::None;
+        }
+        y += 50;
+    }
+
+    // Notice footer
+    lf::ui::DrawTextU(lobby_.GetLastNotice().c_str(), static_cast<int>(lx), py + panelH - 36, 14, kCyan);
     return MenuAction::None;
 }
 
@@ -544,179 +915,375 @@ MenuAction MenuScreen::DrawInventoryPage(lf::core::PlayerProfile& profile,
 }
 
 MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net::NetworkClient& net) {
-    int w = ViewW();
-    int h = ViewH();
-    int panelW = std::min(880, w - 48);
-    int panelH = std::min(540, h - 120);
-    int px = (w - panelW) / 2;
-    int py = std::max(68, (h - panelH) / 2);
+    (void)net;
+    const int w = ViewW();
+    const int h = ViewH();
+    const int panelW = std::min(1120, w - 44);
+    const int panelH = std::min(600, h - 92);
+    const int px = (w - panelW) / 2;
+    const int py = std::max(68, (h - panelH) / 2);
 
-    DrawRectangle(px, py, panelW, panelH, kPanelBg);
-    DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
+    settingsAnim_ = std::min(1.0f, settingsAnim_ + std::min(0.05f, GetFrameTime()) * 7.5f);
+    const float tEase = 1.0f - (1.0f - settingsAnim_) * (1.0f - settingsAnim_);
 
-    lf::ui::DrawTextU("SETTINGS", px + 26, py + 18, 24, kGold);
-    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
-        page_ = MenuPage::Main;
-        return MenuAction::ApplyGraphics;
-    }
+    DrawRectangleRounded({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, kPanelBg);
+    DrawRectangleRoundedLinesEx({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, 1.5f, kGoldDim);
 
-    // 4 clean tabs
-    const char* tabs[4] = {"GRAPHICS", "AUDIO", "CONTROLS", "HUD & GAMEPLAY"};
-    float tw = static_cast<float>((panelW - 52 - 18) / 4);
-    for (int i = 0; i < 4; ++i) {
-        bool act = (settingsTab_ == i);
-        if (DrawButton({static_cast<float>(px + 26 + i * (tw + 6)), static_cast<float>(py + 62), tw, 36},
-                       tabs[i], act ? kBtnAccent : kBtnBase, act ? kBtnAccHover : kBtnHover, 15, act ? kGold : Color{110, 128, 130, 160})) {
-            settingsTab_ = i;
+    // Header
+    lf::ui::DrawTextU("НАЛАШТУВАННЯ ГРИ", px + 24, py + 15, 24, kGold);
+    lf::ui::DrawTextU(
+#if defined(PLATFORM_ANDROID)
+        "Режим платформи: Android (сенсорне керування + мобільні оптимізації)",
+#else
+        "Режим платформи: ПК (повна роздільна здатність, клавіатура, миша, геймпад)",
+#endif
+        px + 24, py + 43, 12, kCyan);
+
+    // 6 Category Tabs on left sidebar
+    static constexpr const char* kTabs[6] = {
+        "ГРАФІКА", "ПРОДУКТИВНІСТЬ", "ЗВУК", "КЕРУВАННЯ", "ІНТЕРФЕЙС", "ІГРОВІ"
+    };
+    const float tabX = static_cast<float>(px + 20);
+    const float tabW = 196.0f;
+    float tabY = static_cast<float>(py + 70);
+    for (int i = 0; i < 6; ++i) {
+        bool sel = (settingsTab_ == i);
+        if (DrawButton({tabX, tabY, tabW, 44}, kTabs[i],
+                       sel ? kBtnAccent : kCardBg,
+                       sel ? kBtnAccHover : kBtnHover, 14,
+                       sel ? kGold : Color{76, 98, 114, 180})) {
+            if (settingsTab_ != i) {
+                settingsTab_ = i;
+                settingsAnim_ = 0.0f;
+                rebindingKeyIdx_ = -1;
+                uiClickPending_ = true;
+            }
         }
+        tabY += 52.0f;
     }
 
-    float lx = static_cast<float>(px + 26);
-    float lw = static_cast<float>(panelW - 52);
-    float y = static_cast<float>(py + 116);
+    // Interactive content pane
+    const float lx = tabX + tabW + 20.0f;
+    const float lw = static_cast<float>(panelW) - tabW - 60.0f;
+    const float paneTop = static_cast<float>(py + 70);
+    const float paneH = static_cast<float>(panelH - 144);
+    DrawRectangleRounded({lx - 10, paneTop - 4, lw + 20, paneH + 8}, 0.02f, 8, Color{12, 18, 26, 220});
+    DrawRectangleRoundedLinesEx({lx - 10, paneTop - 4, lw + 20, paneH + 8}, 0.02f, 8, 1.0f, Color{62, 82, 98, 165});
+
+    // Helper: real clickable & draggable slider row
+    auto sliderRow = [&](float& yRef, const char* label, float& val, float minV, float maxV, const char* valText) {
+        const float rowH = 38.0f;
+        Rectangle row{lx, yRef, lw, rowH};
+        DrawRectangleRec(row, kCardBg);
+        DrawRectangleLinesEx(row, 1.0f, Color{68, 88, 102, 150});
+        lf::ui::DrawTextU(label, static_cast<int>(lx + 12), static_cast<int>(yRef + 11), 14, RAYWHITE);
+        const float trX = lx + lw * 0.44f;
+        const float trW = lw * 0.36f;
+        const float trY = yRef + rowH * 0.5f - 4.0f;
+        Rectangle hit{trX - 6.0f, yRef + 4.0f, trW + 12.0f, rowH - 8.0f};
+        float norm = (maxV > minV) ? std::clamp((val - minV) / (maxV - minV), 0.0f, 1.0f) : 0.0f;
+        Vector2 mp = GetMousePosition();
+        if (CheckCollisionPointRec(mp, hit) && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            norm = std::clamp((mp.x - trX) / trW, 0.0f, 1.0f);
+            val = minV + norm * (maxV - minV);
+        }
+        DrawRectangleRounded({trX, trY, trW, 8.0f}, 0.5f, 6, Color{34, 44, 52, 240});
+        DrawRectangleRounded({trX, trY, std::max(4.0f, trW * norm), 8.0f}, 0.5f, 6, kCyan);
+        DrawCircle(static_cast<int>(trX + trW * norm), static_cast<int>(trY + 4.0f), 7.5f, kGold);
+        lf::ui::DrawTextU(valText, static_cast<int>(trX + trW + 16), static_cast<int>(yRef + 11), 14, kGold);
+        yRef += 43.0f;
+    };
+
+    auto cycleRow = [&](float& yRef, const char* label, const char* valText) -> bool {
+        const float rowH = 38.0f;
+        DrawRectangle(static_cast<int>(lx), static_cast<int>(yRef), static_cast<int>(lw), static_cast<int>(rowH), kCardBg);
+        DrawRectangleLines(static_cast<int>(lx), static_cast<int>(yRef), static_cast<int>(lw), static_cast<int>(rowH), Color{68, 88, 102, 150});
+        lf::ui::DrawTextU(label, static_cast<int>(lx + 12), static_cast<int>(yRef + 11), 14, RAYWHITE);
+        bool hit = DrawButton({lx + lw - 220, yRef + 4, 210, 30}, valText, kBtnBase, kBtnHover, 14, kCyan);
+        yRef += 43.0f;
+        return hit;
+    };
+
+    auto toggleRow = [&](float& yRef, const char* label, bool& flag) {
+        if (DrawToggleRow({lx, yRef, lw, 38.0f}, label, flag)) {
+            flag = !flag;
+            uiClickPending_ = true;
+        }
+        yRef += 43.0f;
+    };
+
+    static constexpr const char* kQual3[3] = {"Низька", "Середня", "Висока"};
+    static constexpr const char* kRefl3[3] = {"Вимк.", "Низька", "Висока"};
+    static constexpr const char* kShad4[4] = {"Вимк.", "Низька", "Середня", "Висока"};
+
+    rlPushMatrix();
+    rlTranslatef((1.0f - tEase) * 18.0f, 0.0f, 0.0f);
+    float y = paneTop + 4.0f;
     MenuAction ret = MenuAction::None;
 
     if (settingsTab_ == 0) {
-        // Graphics
-        if (DrawButton({lx, y, lw, 38}, TextFormat("%s:  %s", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Language), lf::core::GetLanguageName(activeCfg_ ? activeCfg_->language : 0)),
-                       Color{32, 54, 68, 240}, Color{48, 82, 102, 255}, 15, kCyan)) {
+        // 1. Графіка
+        if (cycleRow(y, "Якість графіки (пресет)", cfg.GetPresetName())) {
+            cfg.ApplyPreset((cfg.graphicsPreset + 1) % 5);
+        }
+#if !defined(PLATFORM_ANDROID)
+        if (cycleRow(y, "Роздільна здатність екрана", TextFormat("%d × %d", cfg.width, cfg.height))) {
+            static constexpr int kW[4] = {1280, 1600, 1920, 2560};
+            static constexpr int kH[4] = {720, 900, 1080, 1440};
+            int idx = 0;
+            for (int i = 0; i < 4; ++i) if (kW[i] == cfg.width) idx = i;
+            idx = (idx + 1) % 4;
+            cfg.width = kW[idx];
+            cfg.height = kH[idx];
+        }
+#else
+        sliderRow(y, "Масштаб рендеру (Android)", cfg.resolutionScale, 0.50f, 1.00f, TextFormat("%.0f%%", cfg.resolutionScale * 100.0f));
+#endif
+        if (cycleRow(y, "Якість текстур", kQual3[cfg.textureQuality % 3])) cfg.textureQuality = (cfg.textureQuality + 1) % 3;
+        if (cycleRow(y, "Якість тіней", kShad4[cfg.shadowQuality % 4])) {
+            cfg.shadowQuality = (cfg.shadowQuality + 1) % 4;
+            cfg.shadowsEnabled = (cfg.shadowQuality > 0);
+        }
+        if (cycleRow(y, "Якість освітлення", kQual3[cfg.lightingQuality % 3])) cfg.lightingQuality = (cfg.lightingQuality + 1) % 3;
+        if (cycleRow(y, "Відображення", kRefl3[cfg.reflectionQuality % 3])) cfg.reflectionQuality = (cfg.reflectionQuality + 1) % 3;
+        sliderRow(y, "Дальність промальовування", cfg.drawDistance, 250.0f, 1500.0f, TextFormat("%.0f м", cfg.drawDistance));
+        sliderRow(y, "Якість рослинності", cfg.foliageDensity, 0.2f, 1.5f, TextFormat("%.0f%%", cfg.foliageDensity * 100.0f));
+        if (cycleRow(y, "Деталізація моделей (LOD)", kQual3[cfg.modelDetail % 3])) cfg.modelDetail = (cfg.modelDetail + 1) % 3;
+        toggleRow(y, "Згладжування (AA) / Постобробка", cfg.antiAliasing);
+        cfg.postProcessing = cfg.antiAliasing;
+    } else if (settingsTab_ == 1) {
+        // 2. Продуктивність
+        if (cycleRow(y, "Обмеження FPS", cfg.targetFps == 0 ? "Без ліміту" : TextFormat("%d FPS", cfg.targetFps))) {
+            static constexpr int kFps[5] = {30, 60, 120, 144, 0};
+            int idx = 1;
+            for (int i = 0; i < 5; ++i) if (kFps[i] == cfg.targetFps) idx = i;
+            cfg.targetFps = kFps[(idx + 1) % 5];
+        }
+        toggleRow(y, "Лічильник FPS на екрані", cfg.showFps);
+        toggleRow(y, "Динамічна якість графіки (Auto-Quality)", cfg.autoQuality);
+        float memSectors = static_cast<float>(cfg.maxResidentSectors);
+        sliderRow(y, "Пам’ять (активні сектори)", memSectors, 5.0f, 25.0f, TextFormat("%d сек.", static_cast<int>(memSectors)));
+        cfg.maxResidentSectors = static_cast<int>(memSectors);
+        float uploads = static_cast<float>(cfg.maxChunkUploadsPerFrame);
+        sliderRow(y, "Завантаження чанків/кадр", uploads, 1.0f, 6.0f, TextFormat("%d", static_cast<int>(uploads)));
+        cfg.maxChunkUploadsPerFrame = static_cast<int>(uploads);
+        sliderRow(y, "Масштаб рендеру", cfg.resolutionScale, 0.50f, 1.00f, TextFormat("%.0f%%", cfg.resolutionScale * 100.0f));
+        toggleRow(y, "Оптимізація для слабких пристроїв", cfg.lowEndMode);
+        toggleRow(y, "Атмосферний туман (Fog)", cfg.fogEnabled);
+        toggleRow(y, "Оклюзійний кулінг перешкод", cfg.occlusionCulling);
+    } else if (settingsTab_ == 2) {
+        // 3. Звук
+        sliderRow(y, "Загальна гучність", cfg.masterVolume, 0.0f, 1.0f, TextFormat("%.0f%%", cfg.masterVolume * 100.0f));
+        sliderRow(y, "Музика меню", cfg.musicVolume, 0.0f, 1.0f, TextFormat("%.0f%%", cfg.musicVolume * 100.0f));
+        sliderRow(y, "Звуки навколишнього світу", cfg.ambientVolume, 0.0f, 1.0f, TextFormat("%.0f%%", cfg.ambientVolume * 100.0f));
+        sliderRow(y, "Звуки транспорту", cfg.vehicleVolume, 0.0f, 1.0f, TextFormat("%.0f%%", cfg.vehicleVolume * 100.0f));
+        sliderRow(y, "Ефекти та стрільба (SFX)", cfg.sfxVolume, 0.0f, 1.0f, TextFormat("%.0f%%", cfg.sfxVolume * 100.0f));
+        sliderRow(y, "Звуки інтерфейсу (UI)", cfg.uiVolume, 0.0f, 1.0f, TextFormat("%.0f%%", cfg.uiVolume * 100.0f));
+    } else if (settingsTab_ == 3) {
+        // 4. Керування
+        sliderRow(y, "Чутливість миші", cfg.mouseSensitivity, 0.0005f, 0.012f, TextFormat("%.4f", cfg.mouseSensitivity));
+        sliderRow(y, "Множник чутливості в прицілі (ADS)", cfg.adsSensitivity, 0.15f, 1.50f, TextFormat("%.2fx", cfg.adsSensitivity));
+        toggleRow(y, "Інверсія осі Y / Підтримка геймпада", cfg.gamepadEnabled);
+        sliderRow(y, "Чутливість геймпада", cfg.gamepadSensitivity, 0.30f, 2.50f, TextFormat("%.2fx", cfg.gamepadSensitivity));
+        toggleRow(y, "Автобіг (Auto-Sprint)", cfg.autoSprint);
+
+        // Key bindings (interactive rebind)
+        const char* kBindLabels[4] = {"Вхід у транспорт", "Фари авто", "Камера транспорту", "Запуск дрона"};
+        int* kBindPtrs[4] = {&cfg.keys.vehEnterExit, &cfg.keys.vehLights, &cfg.keys.vehCamera, &cfg.keys.droneToggle};
+        if (rebindingKeyIdx_ >= 0 && rebindingKeyIdx_ < 4) {
+            int pk = GetKeyPressed();
+            if (pk > 0 && pk != KEY_ESCAPE) {
+                *kBindPtrs[rebindingKeyIdx_] = pk;
+                settingsNotice_ = "Клавішу перепризначено. Натисніть «Застосувати» для збереження.";
+                rebindingKeyIdx_ = -1;
+            } else if (pk == KEY_ESCAPE) {
+                rebindingKeyIdx_ = -1;
+            }
+        }
+        const float kw = (lw - 12.0f) * 0.5f;
+        for (int ki = 0; ki < 4; ++ki) {
+            float bx = lx + (ki % 2) * (kw + 12.0f);
+            float by = y + (ki / 2) * 40.0f;
+            const char* lbl = (rebindingKeyIdx_ == ki)
+                ? TextFormat("%s: [натисніть...]", kBindLabels[ki])
+                : TextFormat("%s: [%c]", kBindLabels[ki], (*kBindPtrs[ki] >= 32 && *kBindPtrs[ki] <= 126) ? static_cast<char>(*kBindPtrs[ki]) : '?');
+            if (DrawButton({bx, by, kw, 34}, lbl,
+                           (rebindingKeyIdx_ == ki) ? kBtnAccent : kCardBg, kBtnHover, 13,
+                           (rebindingKeyIdx_ == ki) ? kGold : kCyan)) {
+                rebindingKeyIdx_ = ki;
+            }
+        }
+        y += 86.0f;
+
+        // Mobile touch controls & button position
+        static constexpr const char* kMobLayouts[3] = {"Стандартна", "Компактна", "Розділена"};
+        if (cycleRow(y, "Розкладка мобільних кнопок", kMobLayouts[cfg.mobileLayoutPreset % 3])) {
+            cfg.mobileLayoutPreset = (cfg.mobileLayoutPreset + 1) % 3;
+        }
+        sliderRow(y, "Масштаб мобільних кнопок", cfg.touchScale, 0.60f, 1.50f, TextFormat("%.0f%%", cfg.touchScale * 100.0f));
+        sliderRow(y, "Позиція джойстика (X)", cfg.touchJoyX, 0.06f, 0.40f, TextFormat("%.0f%%", cfg.touchJoyX * 100.0f));
+    } else if (settingsTab_ == 4) {
+        // 5. Інтерфейс
+        sliderRow(y, "Масштаб інтерфейсу", cfg.uiScale, 0.75f, 1.35f, TextFormat("%.0f%%", cfg.uiScale * 100.0f));
+        if (cycleRow(y, "Мова гри", lf::core::GetLanguageName(cfg.language))) {
             cfg.language = (cfg.language + 1) % lf::core::kLangCount;
         }
-        y += 44;
-        if (DrawButton({lx, y, lw, 40}, TextFormat("GRAPHICS PRESET:  %s  (click to cycle)", cfg.GetPresetName()), kBtnBase, kBtnHover, 16)) {
-            cfg.ApplyPreset((cfg.graphicsPreset + 1) % 5);
-            ret = MenuAction::ApplyGraphics;
-        }
-        y += 50;
-        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
-        lf::ui::DrawTextU(TextFormat("FPS Limit: %s", cfg.targetFps == 0 ? "UNCAPPED" : TextFormat("%d FPS", cfg.targetFps)),
-                 static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
-        if (DrawButton({lx + lw - 190, y + 5, 180, 30}, "CYCLE FPS LIMIT", kBtnBase, kBtnHover, 14)) {
-            static const int fpsOpts[] = {30, 60, 120, 144, 0};
-            int idx = 1;
-            for (int i = 0; i < 5; ++i) if (fpsOpts[i] == cfg.targetFps) idx = i;
-            cfg.targetFps = fpsOpts[(idx + 1) % 5];
-            ret = MenuAction::ApplyGraphics;
-        }
-        y += 50;
-        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
-        lf::ui::DrawTextU(TextFormat("Draw Distance: %.0f m", cfg.drawDistance), static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
-        if (DrawButton({lx + lw - 150, y + 5, 64, 30}, "-", kBtnBase, kBtnHover, 18)) cfg.drawDistance = std::max(250.0f, cfg.drawDistance - 60.0f);
-        if (DrawButton({lx + lw - 76,  y + 5, 64, 30}, "+", kBtnBase, kBtnHover, 18)) cfg.drawDistance = std::min(1500.0f, cfg.drawDistance + 60.0f);
-        y += 50;
-        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 40, kCardBg);
-        lf::ui::DrawTextU(TextFormat("Field of View (FOV): %.0f deg", cfg.fov), static_cast<int>(lx + 14), static_cast<int>(y + 11), 16, RAYWHITE);
-        if (DrawButton({lx + lw - 150, y + 5, 64, 30}, "-", kBtnBase, kBtnHover, 18)) cfg.fov = std::max(60.0f, cfg.fov - 4.0f);
-        if (DrawButton({lx + lw - 76,  y + 5, 64, 30}, "+", kBtnBase, kBtnHover, 18)) cfg.fov = std::min(110.0f, cfg.fov + 4.0f);
-        y += 50;
-        if (DrawToggleRow({lx, y, lw, 38}, "Dynamic LOD (Recommended for 60 FPS)", cfg.dynamicLod)) cfg.dynamicLod = !cfg.dynamicLod;
-        y += 44;
-        if (DrawToggleRow({lx, y, lw, 38}, "Atmospheric Fog / Haze", cfg.fogEnabled)) cfg.fogEnabled = !cfg.fogEnabled;
-        y += 44;
-        if (DrawToggleRow({lx, y, lw, 38}, "Building Outlines / Shadows", cfg.shadowsEnabled)) cfg.shadowsEnabled = !cfg.shadowsEnabled;
-        y += 44;
-        if (DrawToggleRow({lx, y, lw, 38}, "Show FPS Counter", cfg.showFps)) cfg.showFps = !cfg.showFps;
-    } else if (settingsTab_ == 1) {
-        // Audio
-        auto volRow = [&](const char* name, float& val) {
-            DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 46, kCardBg);
-            lf::ui::DrawTextU(TextFormat("%s: %.0f%%", name, val * 100.0f), static_cast<int>(lx + 14), static_cast<int>(y + 14), 17, RAYWHITE);
-            DrawStatBar(static_cast<int>(lx + 240), static_cast<int>(y + 18), static_cast<int>(lw - 430), 10, val, kGreenOk);
-            if (DrawButton({lx + lw - 156, y + 7, 68, 32}, "-", kBtnBase, kBtnHover, 20)) val = std::max(0.0f, val - 0.1f);
-            if (DrawButton({lx + lw - 78,  y + 7, 68, 32}, "+", kBtnBase, kBtnHover, 20)) val = std::min(1.0f, val + 0.1f);
-            y += 60;
-        };
-        volRow("Master Volume", cfg.masterVolume);
-        volRow("Gunshots / SFX", cfg.sfxVolume);
-        volRow("Ambient / Wind", cfg.ambientVolume);
-        lf::ui::DrawTextU(TextFormat("Network Broker: %s  |  Topic: %s", net.GetStatus().brokerUrl.c_str(), net.GetStatus().topicPrefix.c_str()),
-                 static_cast<int>(lx), static_cast<int>(y + 20), 13, kMuted);
-    } else if (settingsTab_ == 2) {
-        // Controls
-        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
-        lf::ui::DrawTextU(TextFormat("Mouse Sensitivity: %.4f", cfg.mouseSensitivity), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
-        if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.mouseSensitivity = std::max(0.0005f, cfg.mouseSensitivity - 0.0005f);
-        if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.mouseSensitivity = std::min(0.015f, cfg.mouseSensitivity + 0.0005f);
-        y += 54;
-        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
-        lf::ui::DrawTextU(TextFormat("ADS Sensitivity Multiplier: %.2fx", cfg.adsSensitivity), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
-        if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.adsSensitivity = std::max(0.15f, cfg.adsSensitivity - 0.05f);
-        if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.adsSensitivity = std::min(1.50f, cfg.adsSensitivity + 0.05f);
-        y += 54;
-        if (DrawToggleRow({lx, y, lw, 40}, "Invert Y Axis", cfg.invertY)) cfg.invertY = !cfg.invertY;
-        y += 48;
-        if (DrawToggleRow({lx, y, lw, 40}, "Auto-Sprint", cfg.autoSprint)) cfg.autoSprint = !cfg.autoSprint;
-        y += 48;
-        if (DrawToggleRow({lx, y, lw, 40}, "Toggle ADS (Instead of Hold)", cfg.toggleAds)) cfg.toggleAds = !cfg.toggleAds;
-        y += 48;
-        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 44, kCardBg);
-        lf::ui::DrawTextU(TextFormat("Mobile Touch Controls Scale: %.1fx", cfg.touchScale), static_cast<int>(lx + 14), static_cast<int>(y + 13), 16, RAYWHITE);
-        if (DrawButton({lx + lw - 156, y + 6, 68, 32}, "-", kBtnBase, kBtnHover, 20)) cfg.touchScale = std::max(0.6f, cfg.touchScale - 0.1f);
-        if (DrawButton({lx + lw - 78,  y + 6, 68, 32}, "+", kBtnBase, kBtnHover, 20)) cfg.touchScale = std::min(1.5f, cfg.touchScale + 0.1f);
+        sliderRow(y, "Яскравість зображення", cfg.brightness, 0.70f, 1.40f, TextFormat("%.0f%%", cfg.brightness * 100.0f));
+        static constexpr const char* kStyles[4] = {"Хрестик", "Крапка", "Коло", "Тактичний"};
+        static constexpr const char* kColors[5] = {"Зелений", "Блакитний", "Бурштин", "Червоний", "Білий"};
+        if (cycleRow(y, "Стиль прицілу", kStyles[cfg.crosshairStyle % 4])) cfg.crosshairStyle = (cfg.crosshairStyle + 1) % 4;
+        if (cycleRow(y, "Колір прицілу", kColors[cfg.crosshairColor % 5])) cfg.crosshairColor = (cfg.crosshairColor + 1) % 5;
+        toggleRow(y, "Показувати міні-карту", cfg.showMinimap);
+        toggleRow(y, "Показувати стрічку ліквідацій (Killfeed)", cfg.showKillfeed);
+        toggleRow(y, "Показувати цифри шкоди та очок", cfg.showDamageNumbers);
+        toggleRow(y, "Розширена телеметрія / LOD", cfg.showTelemetry);
     } else {
-        // HUD & Gameplay
-        const char* styles[4] = {"CROSS", "DOT", "CIRCLE", "TACTICAL"};
-        const char* colors[5] = {"GREEN", "CYAN", "AMBER", "RED", "WHITE"};
-        if (DrawButton({lx, y, lw, 42}, TextFormat("Crosshair Style: %s", styles[cfg.crosshairStyle % 4]), kBtnBase, kBtnHover, 16)) {
-            cfg.crosshairStyle = (cfg.crosshairStyle + 1) % 4;
+        // 6. Ігрові параметри
+        sliderRow(y, "Чутливість камери", cfg.cameraSensitivity, 0.40f, 2.20f, TextFormat("%.2fx", cfg.cameraSensitivity));
+        sliderRow(y, "Кут огляду 1-ї особи (FOV)", cfg.fov, 60.0f, 110.0f, TextFormat("%.0f°", cfg.fov));
+        sliderRow(y, "Дистанція камери 3-ї особи", cfg.thirdPersonDist, 3.5f, 12.0f, TextFormat("%.1f м", cfg.thirdPersonDist));
+        sliderRow(y, "Чутливість транспорту", cfg.vehicleSensitivity, 0.30f, 2.50f, TextFormat("%.2fx", cfg.vehicleSensitivity));
+        sliderRow(y, "Чутливість дрона", cfg.droneSensitivity, 0.30f, 2.50f, TextFormat("%.2fx", cfg.droneSensitivity));
+        toggleRow(y, "Перемикання ADS (замість утримання)", cfg.toggleAds);
+        toggleRow(y, "Автозбереження профілю та позицій", cfg.autosaveEnabled);
+        if (cycleRow(y, "Інтервал автозбереження", TextFormat("%d сек.", cfg.autosaveIntervalSec))) {
+            static constexpr int kIntv[4] = {30, 60, 120, 300};
+            int idx = 1;
+            for (int i = 0; i < 4; ++i) if (kIntv[i] == cfg.autosaveIntervalSec) idx = i;
+            cfg.autosaveIntervalSec = kIntv[(idx + 1) % 4];
         }
-        y += 52;
-        if (DrawButton({lx, y, lw, 42}, TextFormat("Crosshair Color: %s", colors[cfg.crosshairColor % 5]), kBtnBase, kBtnHover, 16)) {
-            cfg.crosshairColor = (cfg.crosshairColor + 1) % 5;
-        }
-        y += 52;
-        if (DrawToggleRow({lx, y, lw, 40}, "Show Tactical Minimap", cfg.showMinimap)) cfg.showMinimap = !cfg.showMinimap;
-        y += 48;
-        if (DrawToggleRow({lx, y, lw, 40}, "Show Killfeed", cfg.showKillfeed)) cfg.showKillfeed = !cfg.showKillfeed;
-        y += 48;
-        if (DrawToggleRow({lx, y, lw, 40}, "Show Damage & Score Popups", cfg.showDamageNumbers)) cfg.showDamageNumbers = !cfg.showDamageNumbers;
-        y += 48;
-        if (DrawToggleRow({lx, y, lw, 40}, "Show Detail / LOD Telemetry Overlay", cfg.showTelemetry)) cfg.showTelemetry = !cfg.showTelemetry;
     }
+    rlPopMatrix();
 
+    // Bottom action bar: Apply / Reset / Back
+    const float barY = static_cast<float>(py + panelH - 58);
+    if (!settingsNotice_.empty()) {
+        lf::ui::DrawTextU(settingsNotice_.c_str(), px + 24, static_cast<int>(barY + 14), 13, kGreenOk);
+    }
+    if (DrawButton({static_cast<float>(px + panelW - 446), barY, 138, 42}, "ЗАСТОСУВАТИ", kBtnAccent, kBtnAccHover, 14, kGold)) {
+        uiClickPending_ = true;
+        settingsNotice_ = "Налаштування застосовано та збережено.";
+        ret = MenuAction::ApplyGraphics;
+    }
+    if (DrawButton({static_cast<float>(px + panelW - 298), barY, 138, 42}, "СКИНУТИ", kBtnDanger, kBtnDangHover, 14, Color{225, 92, 86, 220})) {
+        uiClickPending_ = true;
+        cfg.ResetToDefaults();
+        settingsNotice_ = "Скинуто до рекомендованих значень.";
+        ret = MenuAction::ApplyGraphics;
+    }
+    if (DrawButton({static_cast<float>(px + panelW - 150), barY, 128, 42}, "НАЗАД", kBtnBase, kBtnHover, 15, kCyan)) {
+        uiBackPending_ = true;
+        rebindingKeyIdx_ = -1;
+        settingsNotice_.clear();
+        SetPage(MenuPage::Main);
+    }
     return ret;
 }
 
-MenuAction MenuScreen::DrawStatsPage(const lf::core::PlayerProfile& profile, const lf::gameplay::WeaponSystem& weapons) {
+MenuAction MenuScreen::DrawStatsPage(lf::core::PlayerProfile& profile, const lf::gameplay::WeaponSystem& weapons) {
     int w = ViewW();
     int h = ViewH();
-    int panelW = std::min(820, w - 48);
-    int panelH = std::min(510, h - 120);
+    int panelW = std::min(920, w - 48);
+    int panelH = std::min(550, h - 102);
     int px = (w - panelW) / 2;
-    int py = std::max(68, (h - panelH) / 2);
+    int py = std::max(70, (h - panelH) / 2);
 
-    DrawRectangle(px, py, panelW, panelH, kPanelBg);
-    DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
+    DrawRectangleRounded({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, kPanelBg);
+    DrawRectangleRoundedLinesEx({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, 1.5f, kGoldDim);
 
-    lf::ui::DrawTextU("CAREER STATS & ACHIEVEMENTS", px + 26, py + 18, 22, kGold);
-    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
-        page_ = MenuPage::Main;
+    lf::ui::DrawTextU("ПРОФІЛЬ ОПЕРАТОРА, ІСТОРІЯ ТА ДОСЯГНЕННЯ", px + 24, py + 16, 21, kGold);
+    if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 110, 34}, "НАЗАД", kBtnBase, kBtnHover, 15)) {
+        uiBackPending_ = true;
+        SetPage(MenuPage::Main);
+        return MenuAction::SaveProfile;
     }
 
+    // Identity Header Card (Avatar + Callsign + Level/XP)
+    DrawRectangle(px + 24, py + 60, panelW - 48, 92, kCardBg);
+    DrawRectangleLines(px + 24, py + 60, panelW - 48, 92, Color{72, 92, 108, 190});
+    DrawTacticalAvatar(px + 38, py + 72, 68, profile.avatarId);
+    if (DrawButton({static_cast<float>(px + 118), static_cast<float>(py + 114), 120, 26}, "АВАТАР ↻", kBtnBase, kBtnHover, 13, kCyan)) {
+        profile.avatarId = (profile.avatarId + 1) % 6;
+    }
+
+    Rectangle nameBox{static_cast<float>(px + 118), static_cast<float>(py + 72), 230, 34};
+    if (CheckCollisionPointRec(GetMousePosition(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        editingCallsign_ = true;
+    }
+    DrawRectangleRec(nameBox, editingCallsign_ ? Color{28, 42, 58, 255} : Color{18, 24, 30, 235});
+    DrawRectangleLinesEx(nameBox, 1.5f, editingCallsign_ ? kGold : Color{90, 110, 128, 180});
+    lf::ui::DrawTextU(profile.callsign.c_str(), static_cast<int>(nameBox.x + 10), static_cast<int>(nameBox.y + 8), 18, RAYWHITE);
+    if (editingCallsign_) {
+        int ch = GetCharPressed();
+        while (ch > 0) {
+            if (ch >= 32 && ch <= 125 && profile.callsign.size() < 16) profile.callsign.push_back(static_cast<char>(ch));
+            ch = GetCharPressed();
+        }
+        if (IsKeyPressed(KEY_BACKSPACE) && !profile.callsign.empty()) profile.callsign.pop_back();
+    }
+
+    lf::ui::DrawTextU(TextFormat("Рівень %d  •  %s", profile.GetLevel(), profile.GetRankTitle()), px + 368, py + 72, 18, kGold);
+    DrawStatBar(px + 368, py + 100, panelW - 418, 12, profile.GetLevelProgress(), kCyan);
     float kd = profile.totalDeaths > 0 ? static_cast<float>(profile.totalKills) / profile.totalDeaths : static_cast<float>(profile.totalKills);
-    DrawRectangle(px + 26, py + 68, panelW - 52, 108, kCardBg);
-    lf::ui::DrawTextU(TextFormat("Kills: %d      Deaths: %d      K/D: %.2f", profile.totalKills, profile.totalDeaths, kd), px + 44, py + 84, 18, RAYWHITE);
-    lf::ui::DrawTextU(TextFormat("Total Score: %d      Best Streak: %d      Matches: %d", profile.totalScore, std::max(profile.bestStreak, weapons.GetBestStreak()), profile.matchesPlayed), px + 44, py + 114, 17, kCyan);
-    lf::ui::DrawTextU(TextFormat("Headshots: %d      Credits: $%d      Owned Weapons: %d/44", profile.totalHeadshots, profile.savedCredits, static_cast<int>(profile.ownedWeapons.size())), px + 44, py + 142, 16, kGreenOk);
+    lf::ui::DrawTextU(TextFormat("K:%d  D:%d  K/D:%.2f  •  Хедшоти:%d  •  Матчі:%d  •  $%d",
+                                 profile.totalKills, profile.totalDeaths, kd,
+                                 profile.totalHeadshots, profile.matchesPlayed, profile.savedCredits),
+                      px + 368, py + 120, 14, kGreenOk);
 
-    auto drawAch = [&](int x, int y, const char* label, bool unlocked) {
-        Color c = unlocked ? kGreenOk : Color{110, 118, 120, 180};
-        DrawRectangle(x, y, 360, 32, Color{22, 28, 30, 230});
-        DrawRectangleLines(x, y, 360, 32, c);
-        lf::ui::DrawTextU(unlocked ? "[OK]" : "[  ]", x + 10, y + 8, 14, c);
-        lf::ui::DrawTextU(label, x + 56, y + 8, 14, unlocked ? RAYWHITE : kMuted);
-    };
+    // Sub-tabs: Overview/Achievements vs Session History
+    if (DrawButton({static_cast<float>(px + 24), static_cast<float>(py + 164), 220, 34}, "ДОСЯГНЕННЯ",
+                   profileTab_ == 0 ? kBtnAccent : kBtnBase, kBtnAccHover, 15, kGold)) {
+        profileTab_ = 0;
+    }
+    if (DrawButton({static_cast<float>(px + 252), static_cast<float>(py + 164), 220, 34}, "ІСТОРІЯ СЕСІЙ",
+                   profileTab_ == 1 ? kBtnAccent : kBtnBase, kBtnAccHover, 15, kCyan)) {
+        profileTab_ = 1;
+    }
+    if (DrawButton({static_cast<float>(px + 480), static_cast<float>(py + 164), 230, 34}, "РЕДАКТОР ПЕРСОНАЖА 3D",
+                   kBtnBase, kBtnHover, 14, kGreenOk)) {
+        SetPage(MenuPage::CharacterEditor);
+    }
+    charEditorV31_.DrawMiniSummary(px + 718, py + 158, panelW - 742, 46);
 
-    int ay = py + 198;
-    drawAch(px + 26,  ay,       "First Blood (1 kill)",         profile.achFirstBlood);
-    drawAch(px + 414, ay,       "Sharpshooter (5 headshots)",   profile.achSharpshooter);
-    drawAch(px + 26,  ay + 44,  "Veteran (25 kills)",           profile.achVeteran);
-    drawAch(px + 414, ay + 44,  "Legend (100 kills)",           profile.achLegend);
-    drawAch(px + 26,  ay + 88,  "Wave Survivor (Wave 3+)",      profile.achSurvivor);
-    drawAch(px + 414, ay + 88,  "Drone Pilot (1 blast kill)",   profile.achDronePilot);
-    drawAch(px + 26,  ay + 132, "Quartermaster ($1000+)",       profile.achQuartermaster);
-    drawAch(px + 414, ay + 132, "Arsenal Master (12 weapons)",  profile.achArsenalMaster);
-    drawAch(px + 26,  ay + 176, "Collector (25+ weapons)",      profile.achCollector);
+    if (profileTab_ == 0) {
+        auto drawAch = [&](int x, int y, const char* label, bool unlocked) {
+            Color c = unlocked ? kGreenOk : Color{110, 118, 120, 180};
+            DrawRectangle(x, y, 420, 36, Color{20, 26, 32, 232});
+            DrawRectangleLines(x, y, 420, 36, c);
+            lf::ui::DrawTextU(unlocked ? "[✓]" : "[ ]", x + 12, y + 10, 15, c);
+            lf::ui::DrawTextU(label, x + 54, y + 10, 15, unlocked ? RAYWHITE : kMuted);
+        };
+        int ay = py + 214;
+        drawAch(px + 24,  ay,       "Перша кров (1 ліквідація)",          profile.achFirstBlood);
+        drawAch(px + 468, ay,       "Снайпер (5 влучень у голову)",       profile.achSharpshooter);
+        drawAch(px + 24,  ay + 46,  "Ветеран (25 ліквідацій)",            profile.achVeteran);
+        drawAch(px + 468, ay + 46,  "Легенда (100 ліквідацій)",           profile.achLegend);
+        drawAch(px + 24,  ay + 92,  "Незламний (Хвиля 3+)",               profile.achSurvivor);
+        drawAch(px + 468, ay + 92,  "Оператор дрона (1 вибуховий фраг)",  profile.achDronePilot);
+        drawAch(px + 24,  ay + 138, "Інтендант ($1000+)",                 profile.achQuartermaster);
+        drawAch(px + 468, ay + 138, "Майстер арсеналу (12+ видів зброї)", profile.achArsenalMaster);
+        drawAch(px + 24,  ay + 184, "Колекціонер (25+ видів зброї)",      profile.achCollector);
+        lf::ui::DrawTextU(TextFormat("Найкраща серія: %d   •   Очки: %d   •   Зброя: %d/44",
+                                     std::max(profile.bestStreak, weapons.GetBestStreak()),
+                                     profile.totalScore,
+                                     static_cast<int>(profile.ownedWeapons.size())),
+                          px + 24, py + panelH - 36, 14, kCyan);
+    } else {
+        int hy = py + 214;
+        DrawRectangle(px + 24, hy, panelW - 48, panelH - 246, Color{12, 18, 26, 235});
+        DrawRectangleLines(px + 24, hy, panelW - 48, panelH - 246, Color{72, 92, 108, 180});
+        if (profile.matchHistory.empty()) {
+            lf::ui::DrawTextU("Історія сесій поки порожня. Завершіть бій, щоб зберегти результат.",
+                              px + 44, hy + 28, 16, kMuted);
+        } else {
+            int maxItems = std::min(static_cast<int>(profile.matchHistory.size()), 9);
+            for (int i = 0; i < maxItems; ++i) {
+                int iy = hy + 10 + i * 32;
+                DrawRectangle(px + 34, iy, panelW - 68, 28, (i % 2 == 0) ? Color{20, 28, 36, 225} : Color{16, 22, 30, 225});
+                lf::ui::DrawTextU(profile.matchHistory[i].c_str(), px + 46, iy + 6, 14, RAYWHITE);
+            }
+        }
+    }
 
     return MenuAction::None;
 }
