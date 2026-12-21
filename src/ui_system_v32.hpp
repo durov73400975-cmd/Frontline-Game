@@ -64,6 +64,9 @@ public:
     static float EaseOutCubic(float t);
     static float EaseOutQuad(float t);
     static float ComputeResponsiveScale(int screenW, int screenH, float userScale);
+    static void SetActiveMouseScale(float scale);
+    static float GetActiveMouseScale();
+    static Vector2 GetMousePos();
     static bool DrawAdaptiveButton(Rectangle rect, const char* text, Color baseCol,
                                    Color hoverCol, Color accentCol, int fontSize,
                                    bool active = false);

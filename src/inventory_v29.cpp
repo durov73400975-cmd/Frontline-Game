@@ -1,5 +1,6 @@
 #include "inventory_v29.hpp"
 #include "ui_font.hpp"
+#include "ui_system_v32.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -33,7 +34,7 @@ std::string ToLowerAscii(std::string s) {
 }
 
 bool DrawInvBtn(Rectangle r, const char* txt, Color base, Color hov, Color border, int fontSize = 14) {
-    bool hover = CheckCollisionPointRec(GetMousePosition(), r);
+    bool hover = CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), r);
     DrawRectangleRounded(r, 0.16f, 8, hover ? hov : base);
     DrawRectangleRoundedLinesEx(r, 0.16f, 8, 1.4f, hover ? border : Fade(border, 0.65f));
     int tw = lf::ui::MeasureTextU(txt, fontSize);
@@ -556,7 +557,7 @@ void InventorySystemV29::Draw(int viewW, int viewH, lf::core::PlayerProfile& pro
         Rectangle r{eqX, eqY, eqW, 56};
         const auto* def = FindItem(equipped_[i]);
         bool sel = (selectedEquipIdx_ == i);
-        bool hover = CheckCollisionPointRec(GetMousePosition(), r);
+        bool hover = CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), r);
         DrawRectangleRounded(r, 0.12f, 6, sel ? Color{36, 54, 62, 248} : (hover ? kSlotHover : kBgCard));
         DrawRectangleRoundedLinesEx(r, 0.12f, 6, sel ? 2.0f : 1.0f,
                                     def ? GetRarityColor(def->rarity) : Color{72, 92, 108, 170});
@@ -597,7 +598,7 @@ void InventorySystemV29::Draw(int viewW, int viewH, lf::core::PlayerProfile& pro
 
     // Search input & Sort button
     Rectangle searchBox{grX, grY, grW - 148.0f, 32.0f};
-    if (CheckCollisionPointRec(GetMousePosition(), searchBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) editingSearch_ = true;
+    if (CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), searchBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) editingSearch_ = true;
     else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) editingSearch_ = false;
     DrawRectangleRec(searchBox, editingSearch_ ? Color{26, 42, 56, 255} : kBgCard);
     DrawRectangleLinesEx(searchBox, 1.2f, editingSearch_ ? kCyan : Color{72, 92, 108, 170});
@@ -622,7 +623,7 @@ void InventorySystemV29::Draw(int viewW, int viewH, lf::core::PlayerProfile& pro
     // 6x4 Item Grid with drag-and-drop
     const float cellSz = 76.0f;
     const float cellGap = 6.0f;
-    Vector2 mp = GetMousePosition();
+    Vector2 mp = lf::ui::UiSystemV32::GetMousePos();
     for (int i = 0; i < kGridSize; ++i) {
         int col = i % kGridCols;
         int row = i / kGridCols;

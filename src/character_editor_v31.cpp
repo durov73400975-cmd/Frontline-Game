@@ -1,5 +1,6 @@
 #include "character_editor_v31.hpp"
 #include "ui_font.hpp"
+#include "ui_system_v32.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -50,7 +51,7 @@ constexpr Color kEyeColors[4] = {
 };
 
 bool DrawEdBtn(Rectangle r, const char* txt, Color base, Color hov, Color border, int fontSize = 14) {
-    bool hover = CheckCollisionPointRec(GetMousePosition(), r);
+    bool hover = CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), r);
     DrawRectangleRounded(r, 0.16f, 8, hover ? hov : base);
     DrawRectangleRoundedLinesEx(r, 0.16f, 8, 1.4f, hover ? border : Fade(border, 0.6f));
     int tw = lf::ui::MeasureTextU(txt, fontSize);
@@ -395,7 +396,7 @@ void CharacterEditorV31::Draw(int viewW, int viewH,
 
     // Left interactive 3D Character Viewport
     Rectangle vp{static_cast<float>(px + 20), static_cast<float>(py + 70), 430.0f, static_cast<float>(panelH - 142)};
-    Vector2 mp = GetMousePosition();
+    Vector2 mp = lf::ui::UiSystemV32::GetMousePos();
     if (CheckCollisionPointRec(mp, vp)) {
         float wheel = GetMouseWheelMove();
         if (std::fabs(wheel) > 0.01f) camZoom_ = std::clamp(camZoom_ - wheel * 0.28f, 2.2f, 5.4f);

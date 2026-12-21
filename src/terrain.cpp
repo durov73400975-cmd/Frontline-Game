@@ -2577,9 +2577,9 @@ Color Terrain::GetOuterGroundColor() const {
 
 void Terrain::BuildGraphics() {
     if (hasGraphics_) return;
-    int res = 128;
+    int res = 256;
     Image img = GenImageColor(res, res, WHITE);
-    float worldSpan = halfSize_ * 0.75f; // 4800x4800m (4x area) continuous centered heightmap
+    float worldSpan = 2400.0f; // High-detail 4800x4800m heightmap (18.8m vertex step matches GetHeightAt)
     for (int z = 0; z < res; ++z) {
         for (int x = 0; x < res; ++x) {
             float wx = ((static_cast<float>(x) / (res - 1)) * 2.0f - 1.0f) * worldSpan;

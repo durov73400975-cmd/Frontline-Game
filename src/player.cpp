@@ -13,7 +13,9 @@ Player::Player() {
 }
 
 void Player::Respawn(const lf::world::Terrain& terrain) {
-    feetPos_ = {0.0f, terrain.GetHeightAt(0.0f, 34.0f), 34.0f};
+    feetPos_ = {0.0f, terrain.GetHeightAt(0.0f, 34.0f) + 0.25f, 34.0f};
+    terrain.ResolveHorizontalCollision(feetPos_, 0.55f, 1.85f);
+    feetPos_.y = terrain.GetHeightAt(feetPos_.x, feetPos_.z) + 0.25f;
     verticalVel_ = 0.0f;
     airbornePeakY_ = feetPos_.y;
     grounded_ = true;

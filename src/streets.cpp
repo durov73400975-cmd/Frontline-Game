@@ -1,4 +1,5 @@
 #include "streets.hpp"
+#include "rlgl.h"
 #include "overlap.hpp"
 #include "regions.hpp"
 #include <algorithm>
@@ -12,6 +13,7 @@ struct Strip { float x0, x1, z; bool left, right; };
 constexpr float kStep = 2.0f;
 std::vector<Strip> g_strips;
 int g_built = -1;
+std::string g_builtMap;
 
 void Build(const Terrain& t) {     // один раз на карту (центр міста)
     g_strips.clear();
@@ -58,7 +60,7 @@ void DrawHighwaySegmentLocal(const Terrain& t, Vector3 cam, float reach,
     float proj = std::clamp((cam.x - x1) * ux + (cam.z - z1) * uz, 0.0f, len);
     float sStart = std::max(0.0f, proj - reach);
     float sEnd   = std::min(len,  proj + reach);
-    constexpr float kSeg = 16.0f;
+    constexpr float kSeg = 12.0f;
     sStart = std::floor(sStart / kSeg) * kSeg;
 
     const Color asphalt = Lit(56, 58, 64, light);
@@ -72,8 +74,8 @@ void DrawHighwaySegmentLocal(const Terrain& t, Vector3 cam, float reach,
         float bx = x1 + ux * t1, bz = z1 + uz * t1;
         if (t.IsInWater((ax + bx) * 0.5f, (az + bz) * 0.5f)) continue;
 
-        float ya = t.GetHeightAt(ax, az) + 0.08f;
-        float yb = t.GetHeightAt(bx, bz) + 0.08f;
+        float ya = t.GetHeightAt(ax, az) + 0.15f;
+        float yb = t.GetHeightAt(bx, bz) + 0.15f;
         Vector3 v0{ax + px, ya, az + pz};
         Vector3 v1{ax - px, ya, az - pz};
         Vector3 v2{bx - px, yb, bz - pz};
@@ -126,7 +128,13 @@ bool Clear(const Terrain& t, float x, float z) {
 } // namespace
 
 void DrawStreets(const Terrain& t, Vector3 cam, float reach, float light) {
-    if (g_built != overlap::g_layout) { Build(t); g_built = overlap::g_layout; }
+    if (g_built != overlap::g_layout || g_builtMap != t.GetMapId()) {
+        Build(t);
+        g_built = overlap::g_layout;
+        g_builtMap = t.GetMapId();
+    }
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
     auto far = [&](float x, float z) { return (x - cam.x) * (x - cam.x) + (z - cam.z) * (z - cam.z) > reach * reach; };
     const Color asphalt = Lit(58, 60, 66, light);
     const Color curb = Lit(178, 176, 166, light);
@@ -135,17 +143,17 @@ void DrawStreets(const Terrain& t, Vector3 cam, float reach, float light) {
     for (const auto& s : g_strips) {
         const float midX = (s.x0 + s.x1) * 0.5f;
         if (far(midX, s.z)) continue;
-        Flat(t, s.x0, s.z, s.x1, s.z + kStep, 0.07f, asphalt);
-        if (s.left) Flat(t, s.x0, s.z, s.x0 + 0.35f, s.z + kStep, 0.09f, curb);    // бордюр
-        if (s.right) Flat(t, s.x1 - 0.35f, s.z, s.x1, s.z + kStep, 0.09f, curb);
+        Flat(t, s.x0, s.z, s.x1, s.z + kStep, 0.14f, asphalt);
+        if (s.left) Flat(t, s.x0, s.z, s.x0 + 0.35f, s.z + kStep, 0.17f, curb);    // бордюр
+        if (s.right) Flat(t, s.x1 - 0.35f, s.z, s.x1, s.z + kStep, 0.17f, curb);
 
         // Dashed center marking on north-south & east-west avenues near the player
         if ((midX - cam.x) * (midX - cam.x) + (s.z - cam.z) * (s.z - cam.z) < 90.0f * 90.0f) {
             if (std::fabs(midX) < 4.0f && static_cast<int>(std::floor(s.z * 0.25f)) % 2 == 0) {
-                Flat(t, -0.14f, s.z + 0.2f, 0.14f, s.z + 1.8f, 0.095f, mark);
+                Flat(t, -0.14f, s.z + 0.2f, 0.14f, s.z + 1.8f, 0.18f, mark);
             }
             if (std::fabs(s.z + 1.0f) < 3.0f && static_cast<int>(std::floor(midX * 0.25f)) % 2 == 0) {
-                Flat(t, s.x0 + 0.4f, -0.14f, s.x1 - 0.4f, 0.14f, 0.095f, mark);
+                Flat(t, s.x0 + 0.4f, -0.14f, s.x1 - 0.4f, 0.14f, 0.18f, mark);
             }
         }
     }
@@ -269,8 +277,8 @@ void DrawStreets(const Terrain& t, Vector3 cam, float reach, float light) {
         const float len = alongX ? r.x1 - r.x0 : r.z1 - r.z0;
         for (float a = 0.0f; a < len; a += 2.0f) {
             const float b = std::min(len, a + 2.0f);
-            if (alongX) Flat(t, r.x0 + a, r.z0, r.x0 + b, r.z1, 0.06f, Lit(122, 118, 110, light));
-            else Flat(t, r.x0, r.z0 + a, r.x1, r.z0 + b, 0.06f, Lit(122, 118, 110, light));
+            if (alongX) Flat(t, r.x0 + a, r.z0, r.x0 + b, r.z1, 0.12f, Lit(122, 118, 110, light));
+            else Flat(t, r.x0, r.z0 + a, r.x1, r.z0 + b, 0.12f, Lit(122, 118, 110, light));
 
             // паркан, лавка, смітник, дорожній знак і ліхтар обабіч вулички
             const float x = alongX ? r.x0 + a : r.x0 - 0.5f, z = alongX ? r.z0 - 0.5f : r.z0 + a;
@@ -298,6 +306,8 @@ void DrawStreets(const Terrain& t, Vector3 cam, float reach, float light) {
             }
         }
     }
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
 }
 
 } // namespace lf::world

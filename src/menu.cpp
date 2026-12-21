@@ -37,12 +37,21 @@ int ViewW() { return static_cast<int>(GetScreenWidth() / g_uiScale); }
 int ViewH() { return static_cast<int>(GetScreenHeight() / g_uiScale); }
 
 bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol, int fontSize = 18, Color border = Color{90, 170, 255, 200}) {
-    static std::map<int, float> anim;   // плавне підсвічування кожної кнопки
-    const bool hover = CheckCollisionPointRec(GetMousePosition(), rect);
-    float& t = anim[static_cast<int>(rect.x) * 4096 + static_cast<int>(rect.y)];
-    t += ((hover ? 1.0f : 0.0f) - t) * std::min(1.0f, GetFrameTime() * 12.0f);
+    static std::map<uint64_t, float> anim;   // плавне підсвічування кожної кнопки
+    if (anim.size() > 256) anim.clear();
+    const uint64_t key = (static_cast<uint64_t>(static_cast<int>(rect.x)) << 32) ^
+                         (static_cast<uint64_t>(static_cast<int>(rect.y)) << 16) ^
+                         static_cast<uint64_t>(std::hash<std::string_view>{}(text ? text : ""));
+    const Vector2 mp = lf::ui::UiSystemV32::GetMousePos();
+    const bool hover = CheckCollisionPointRec(mp, rect);
+    const bool pressed = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    float& t = anim[key];
+    t += ((hover ? 1.0f : 0.0f) - t) * std::min(1.0f, GetFrameTime() * 14.0f);
 
-    Rectangle r{rect.x + t * 6.0f, rect.y, rect.width, rect.height};
+    const float scale = pressed ? 0.985f : 1.0f;
+    const float rw = rect.width * scale;
+    const float rh = rect.height * scale;
+    Rectangle r{rect.x + (rect.width - rw) * 0.5f, rect.y + (rect.height - rh) * 0.5f, rw, rh};
     DrawRectangleRounded({r.x, r.y + 4, r.width, r.height}, 0.3f, 12, Color{0, 0, 0, 90});
     if (t > 0.02f) DrawRectangleRounded({r.x - 3, r.y - 3, r.width + 6, r.height + 6}, 0.34f, 12, Fade(border, 0.22f * t));
     DrawRectangleRounded(r, 0.14f, 8, ColorLerp(baseCol, hoverCol, t));
@@ -170,7 +179,7 @@ MenuAction MenuScreen::Draw(bool isPause,
     g_uiScale = UiSystemV32::ComputeResponsiveScale(GetScreenWidth(), GetScreenHeight(), cfg.uiScale);
     Camera2D cam{};
     cam.zoom = g_uiScale;
-    SetMouseScale(1.0f / g_uiScale, 1.0f / g_uiScale);
+    UiSystemV32::SetActiveMouseScale(g_uiScale);
     BeginMode2D(cam);
     const int w = ViewW();
     // Smooth animated transition between pages
@@ -185,7 +194,7 @@ MenuAction MenuScreen::Draw(bool isPause,
     if (page_ != MenuPage::Main) {
         DrawRectangleGradientH(0, 0, w, 62, Color{10, 16, 24, 248}, Color{20, 32, 42, 232});
         DrawRectangleGradientH(0, 62, w, 3, kGold, kCyan);
-        lf::ui::DrawTextU("FRONTLINE  //  v27", 24, 17, 26, kGold);
+        lf::ui::DrawTextU("FRONTLINE  //  v32", 24, 17, 26, kGold);
         const char* status = TextFormat("%s  •  Рів.%d  •  $%d  •  %s",
                                         profile.callsign.c_str(), profile.GetLevel(),
                                         player.GetCredits(), lobby_.GetServerStatusLabel());
@@ -195,7 +204,7 @@ MenuAction MenuScreen::Draw(bool isPause,
     activeCfg_ = &cfg;
     activeCredits_ = player.GetCredits();
     rlPushMatrix();
-    rlTranslatef((1.0f - ease) * 28.0f, 0.0f, 0.0f);
+    // Keep exact 1:1 hitbox alignment during page fade transition
     MenuAction action = MenuAction::None;
     switch (page_) {
         case MenuPage::Main:      action = DrawMainPage(isPause, terrain, bots, net, profile); break;
@@ -236,7 +245,7 @@ MenuAction MenuScreen::Draw(bool isPause,
         DrawRectangle(0, 0, w, ViewH(), Fade(Color{6, 10, 14, 255}, (1.0f - ease) * 0.45f));
     }
     EndMode2D();
-    SetMouseScale(1.0f, 1.0f);
+    UiSystemV32::SetActiveMouseScale(1.0f);
     return action;
 }
 
@@ -417,11 +426,15 @@ MenuAction MenuScreen::DrawLobbyPage(lf::core::GameConfig& cfg,
     DrawRectangleRoundedLinesEx({static_cast<float>(px), static_cast<float>(py), static_cast<float>(panelW), static_cast<float>(panelH)}, 0.02f, 8, 1.5f, kGoldDim);
 
     const auto* room = lobby_.GetActiveRoom();
-    lf::ui::DrawTextU("ТАКТИЧНЕ ЛОБІ ОПЕРАЦІЇ", px + 24, py + 16, 24, kGold);
-    lf::ui::DrawTextU(TextFormat("Кімната: %s  •  %s",
-                                 room ? room->code.c_str() : "ЛОКАЛЬНА",
-                                 lobby_.GetServerStatusLabel()),
-                      px + 24, py + 44, 13, kCyan);
+    // Top lobby header bar with live tactical accent & status pill
+    DrawRectangleGradientH(px, py, panelW, 64, Color{14, 24, 34, 250}, Color{22, 34, 46, 238});
+    DrawRectangleGradientH(px, py + 62, panelW, 2, kGold, kCyan);
+    lf::ui::DrawTextU("ТАКТИЧНЕ ЛОБІ", px + 24, py + 13, 24, kGold);
+    const char* roomTag = TextFormat("КІМНАТА: %s", room ? room->code.c_str() : "ЛОКАЛЬНА");
+    DrawRectangleRounded({static_cast<float>(px + 258), static_cast<float>(py + 16), 190, 26}, 0.45f, 8, Color{24, 40, 54, 240});
+    DrawRectangleRoundedLinesEx({static_cast<float>(px + 258), static_cast<float>(py + 16), 190, 26}, 0.45f, 8, 1.0f, Fade(kCyan, 0.7f));
+    lf::ui::DrawTextU(roomTag, px + 272, py + 22, 13, kCyan);
+    lf::ui::DrawTextU(lobby_.GetServerStatusLabel(), px + 462, py + 22, 13, kMuted);
 
     if (DrawButton({static_cast<float>(px + panelW - 134), static_cast<float>(py + 14), 112, 34}, "НАЗАД", kBtnBase, kBtnHover, 15)) {
         uiBackPending_ = true;
@@ -429,20 +442,37 @@ MenuAction MenuScreen::DrawLobbyPage(lf::core::GameConfig& cfg,
         return MenuAction::None;
     }
 
-    // Left column: Match parameters & Region selector
+    // Left column: Operation card + Region selector + Match parameters
     const float lx = static_cast<float>(px + 24);
-    const float lw = static_cast<float>(panelW * 0.44f);
+    const float lw = static_cast<float>(panelW * 0.41f);
     float y = static_cast<float>(py + 78);
 
-    lf::ui::DrawTextU("РЕГІОН ТА КАРТА", static_cast<int>(lx), static_cast<int>(y), 14, kGold);
-    y += 22;
+    // Operation preview banner card
+    const float cardH = 82.0f;
+    DrawRectangleRounded({lx, y, lw, cardH}, 0.12f, 8, Color{18, 28, 38, 240});
+    DrawRectangleGradientH(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), static_cast<int>(cardH),
+                           Fade(kGold, 0.14f), Fade(kCyan, 0.06f));
+    DrawRectangleRoundedLinesEx({lx, y, lw, cardH}, 0.12f, 8, 1.2f, Fade(kGold, 0.55f));
+    DrawRectangle(static_cast<int>(lx + 6), static_cast<int>(y + 10), 4, static_cast<int>(cardH - 20), kGold);
+    lf::ui::DrawTextU("ПОТОЧНА ОПЕРАЦІЯ", static_cast<int>(lx + 20), static_cast<int>(y + 10), 11, kMuted);
+    lf::ui::DrawTextU(LobbySystem::GetRegionLabel(lobby_.Settings().regionId.c_str()),
+                      static_cast<int>(lx + 20), static_cast<int>(y + 26), 22, RAYWHITE);
+    const char* opMeta = TextFormat("%s  •  %s  •  %s",
+                                    LobbySystem::GetModeLabel(lobby_.Settings().mode),
+                                    LobbySystem::GetTimeOfDayLabel(lobby_.Settings().timeOfDay),
+                                    LobbySystem::GetWeatherLabel(lobby_.Settings().weather));
+    lf::ui::DrawTextU(opMeta, static_cast<int>(lx + 20), static_cast<int>(y + 55), 13, kCyan);
+    y += cardH + 12.0f;
+
+    lf::ui::DrawTextU("ВИБІР РЕГІОНУ", static_cast<int>(lx), static_cast<int>(y), 12, kGold);
+    y += 18;
     const char* regions[3] = {"berdyansk", "kharkiv", "donetsk"};
     const float rw = (lw - 12.0f) / 3.0f;
     for (int i = 0; i < 3; ++i) {
         bool sel = (lobby_.Settings().regionId == regions[i]);
-        if (DrawButton({lx + i * (rw + 6), y, rw, 36},
+        if (DrawButton({lx + i * (rw + 6), y, rw, 34},
                        LobbySystem::GetRegionLabel(regions[i]),
-                       sel ? kBtnAccent : kBtnBase, sel ? kBtnAccHover : kBtnHover, 14,
+                       sel ? kBtnAccent : kBtnBase, sel ? kBtnAccHover : kBtnHover, 13,
                        sel ? kGold : Color{90, 120, 140, 180})) {
             lobby_.Settings().regionId = regions[i];
             lobby_.RebuildParticipants();
@@ -450,14 +480,14 @@ MenuAction MenuScreen::DrawLobbyPage(lf::core::GameConfig& cfg,
             return MenuAction::SelectMap;
         }
     }
-    y += 46;
+    y += 42;
 
     auto paramRow = [&](const char* label, const char* val) -> bool {
-        DrawRectangle(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 36, kCardBg);
-        DrawRectangleLines(static_cast<int>(lx), static_cast<int>(y), static_cast<int>(lw), 36, Color{72, 92, 108, 170});
-        lf::ui::DrawTextU(label, static_cast<int>(lx + 12), static_cast<int>(y + 10), 14, kMuted);
-        bool clicked = DrawButton({lx + lw - 188, y + 4, 182, 28}, val, kBtnBase, kBtnHover, 14, kCyan);
-        y += 42;
+        DrawRectangleRounded({lx, y, lw, 32.0f}, 0.14f, 6, kCardBg);
+        DrawRectangleRoundedLinesEx({lx, y, lw, 32.0f}, 0.14f, 6, 1.0f, Color{72, 92, 108, 150});
+        lf::ui::DrawTextU(label, static_cast<int>(lx + 12), static_cast<int>(y + 9), 13, kMuted);
+        bool clicked = DrawButton({lx + lw - 178, y + 3, 174, 26}, val, kBtnBase, kBtnHover, 13, kCyan);
+        y += 37;
         return clicked;
     };
 
@@ -470,48 +500,62 @@ MenuAction MenuScreen::DrawLobbyPage(lf::core::GameConfig& cfg,
     if (paramRow("Погода", LobbySystem::GetWeatherLabel(lobby_.Settings().weather))) lobby_.CycleWeather();
     if (paramRow("Сторона", lf::core::GetFactionShort(cfg.faction))) return MenuAction::CycleFaction;
 
-    // Right column: Participants roster
-    const float rx = lx + lw + 24;
-    const float rwPanel = static_cast<float>(panelW) - lw - 72;
+    // Right column: Split two-team squad roster (АЛЬФА vs БРАВО)
+    const float rx = lx + lw + 22;
+    const float rwPanel = static_cast<float>(panelW) - lw - 70;
+    const float teamGap = 14.0f;
+    const float teamW = (rwPanel - teamGap) * 0.5f;
     float ry = static_cast<float>(py + 78);
     const auto& parts = lobby_.GetParticipants();
-    lf::ui::DrawTextU(TextFormat("УЧАСНИКИ (%d)", static_cast<int>(parts.size())), static_cast<int>(rx), static_cast<int>(ry), 14, kGold);
-    ry += 22;
+    const float listH = static_cast<float>(panelH - 204);
 
-    const float listH = static_cast<float>(panelH - 210);
-    DrawRectangle(static_cast<int>(rx), static_cast<int>(ry), static_cast<int>(rwPanel), static_cast<int>(listH), Color{12, 18, 26, 235});
-    DrawRectangleLines(static_cast<int>(rx), static_cast<int>(ry), static_cast<int>(rwPanel), static_cast<int>(listH), Color{72, 92, 108, 180});
+    auto drawTeamCol = [&](int teamIdx, float colX, const char* title, Color teamCol) {
+        DrawRectangleRounded({colX, ry, teamW, listH + 22}, 0.08f, 8, Color{12, 18, 26, 232});
+        DrawRectangleRoundedLinesEx({colX, ry, teamW, listH + 22}, 0.08f, 8, 1.2f, Fade(teamCol, 0.55f));
+        DrawRectangleGradientH(static_cast<int>(colX), static_cast<int>(ry), static_cast<int>(teamW), 32,
+                               Fade(teamCol, 0.25f), Fade(teamCol, 0.04f));
+        int count = 0;
+        for (const auto& p : parts) if (p.team == teamIdx) ++count;
+        lf::ui::DrawTextU(TextFormat("%s  (%d)", title, count), static_cast<int>(colX + 12), static_cast<int>(ry + 8), 14, teamCol);
 
-    int maxShow = std::min(static_cast<int>(parts.size()), static_cast<int>((listH - 12) / 34));
-    for (int i = 0; i < maxShow; ++i) {
-        const auto& pt = parts[i];
-        int pyRow = static_cast<int>(ry + 6 + i * 34);
-        Color teamCol = (pt.team == 0) ? kGreenOk : Color{232, 104, 88, 255};
-        DrawRectangle(static_cast<int>(rx + 8), pyRow, static_cast<int>(rwPanel - 16), 30,
-                      pt.isHost ? Color{36, 52, 42, 235} : Color{20, 26, 34, 225});
-        DrawRectangle(static_cast<int>(rx + 8), pyRow, 4, 30, teamCol);
-        DrawTacticalAvatar(static_cast<int>(rx + 18), pyRow + 3, 24, pt.avatarId);
-        lf::ui::DrawTextU(pt.name.c_str(), static_cast<int>(rx + 50), pyRow + 7, 14, pt.isHost ? kGold : RAYWHITE);
-        lf::ui::DrawTextU(TextFormat("Рів.%d", pt.level), static_cast<int>(rx + rwPanel - 180), pyRow + 7, 13, kMuted);
-        lf::ui::DrawTextU(pt.team == 0 ? "АЛЬФА" : "БРАВО", static_cast<int>(rx + rwPanel - 120), pyRow + 7, 12, teamCol);
-        lf::ui::DrawTextU(pt.ready ? "ГОТ" : "...", static_cast<int>(rx + rwPanel - 56), pyRow + 7, 12, pt.ready ? kGreenOk : kGold);
-    }
-    if (static_cast<int>(parts.size()) > maxShow) {
-        lf::ui::DrawTextU(TextFormat("+ ще %d ботів у ротації", static_cast<int>(parts.size()) - maxShow),
-                          static_cast<int>(rx + 16), static_cast<int>(ry + listH - 22), 12, kMuted);
-    }
+        float rowY = ry + 40;
+        int shown = 0;
+        const int maxPerTeam = std::max(1, static_cast<int>((listH - 28) / 38));
+        for (const auto& pt : parts) {
+            if (pt.team != teamIdx) continue;
+            if (shown >= maxPerTeam) break;
+            DrawRectangleRounded({colX + 8, rowY, teamW - 16, 33}, 0.16f, 6,
+                                 pt.isHost ? Color{36, 52, 42, 240} : Color{20, 28, 36, 225});
+            DrawRectangle(static_cast<int>(colX + 8), static_cast<int>(rowY + 4), 3, 25, pt.isHost ? kGold : teamCol);
+            DrawTacticalAvatar(static_cast<int>(colX + 16), static_cast<int>(rowY + 4), 24, pt.avatarId);
+            lf::ui::DrawTextU(pt.name.c_str(), static_cast<int>(colX + 46), static_cast<int>(rowY + 4), 13, pt.isHost ? kGold : RAYWHITE);
+            lf::ui::DrawTextU(TextFormat("Рів.%d%s", pt.level, pt.isHost ? " • ЛІДЕР" : ""),
+                              static_cast<int>(colX + 46), static_cast<int>(rowY + 19), 10, kMuted);
+            // Status badge
+            Color stCol = pt.ready ? kGreenOk : kGold;
+            const char* stTxt = pt.ready ? "ГОТОВ" : "ОЧІК.";
+            DrawRectangleRounded({colX + teamW - 60, rowY + 8, 46, 17}, 0.4f, 4, Fade(stCol, 0.22f));
+            lf::ui::DrawTextU(stTxt, static_cast<int>(colX + teamW - 55), static_cast<int>(rowY + 11), 10, stCol);
+            rowY += 38;
+            ++shown;
+        }
+    };
 
-    // Footer notice & action buttons
-    const float fy = static_cast<float>(py + panelH - 72);
-    lf::ui::DrawTextU(lobby_.GetLastNotice().c_str(), px + 24, static_cast<int>(fy - 22), 12, kMuted);
-    charEditorV31_.DrawMiniSummary(static_cast<int>(lx), static_cast<int>(fy), static_cast<int>(lw), 46);
-    if (DrawButton({rx, fy, 170, 46}, "ГОТОВНІСТЬ", kBtnBase, kBtnHover, 16, kGreenOk)) {
+    drawTeamCol(0, rx, "КОМАНДА АЛЬФА", kGreenOk);
+    drawTeamCol(1, rx + teamW + teamGap, "КОМАНДА БРАВО", Color{232, 104, 88, 255});
+
+    // Footer action bar
+    const float fy = static_cast<float>(py + panelH - 68);
+    DrawRectangleGradientH(px + 24, static_cast<int>(fy - 10), panelW - 48, 1, Fade(kGold, 0.4f), Fade(kCyan, 0.4f));
+    lf::ui::DrawTextU(lobby_.GetLastNotice().c_str(), px + 24, static_cast<int>(fy - 26), 12, kMuted);
+    charEditorV31_.DrawMiniSummary(static_cast<int>(lx), static_cast<int>(fy), static_cast<int>(lw), 48);
+    if (DrawButton({rx, fy, 165, 48}, "ГОТОВНІСТЬ", kBtnBase, kBtnHover, 15, kGreenOk)) {
         lobby_.ToggleHostReady();
     }
-    if (DrawButton({rx + 180, fy, 170, 46}, "ЗАПРОСИТИ ДРУГА", Color{28, 44, 58, 240}, Color{42, 68, 92, 255}, 14, kCyan)) {
+    if (DrawButton({rx + 175, fy, 175, 48}, "ЗАПРОСИТИ ДРУГА", Color{28, 44, 58, 240}, Color{42, 68, 92, 255}, 14, kCyan)) {
         lobby_.QueueFriendInvite(inviteInput_);
     }
-    if (DrawButton({rx + rwPanel - 220, fy, 220, 46}, "ПОЧАТИ МАТЧ", kBtnAccent, kBtnAccHover, 19, kGold)) {
+    if (DrawButton({rx + rwPanel - 224, fy, 224, 48}, "ПОЧАТИ МАТЧ", kBtnAccent, kBtnAccHover, 19, kGold)) {
         uiClickPending_ = true;
         profile.matchesPlayed++;
         return MenuAction::LaunchLobbyMatch;
@@ -563,7 +607,7 @@ MenuAction MenuScreen::DrawOnlinePage(lf::core::GameConfig& cfg,
 
     // Editable room code box
     Rectangle codeBox{lx + 266, y, 180, 44};
-    bool codeClick = CheckCollisionPointRec(GetMousePosition(), codeBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    bool codeClick = CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), codeBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     if (codeClick) { editingRoomCode_ = true; editingInvite_ = false; }
     DrawRectangleRec(codeBox, editingRoomCode_ ? Color{28, 42, 56, 255} : kCardBg);
     DrawRectangleLinesEx(codeBox, 1.5f, editingRoomCode_ ? kCyan : Color{90, 110, 128, 180});
@@ -982,7 +1026,7 @@ MenuAction MenuScreen::DrawSettingsPage(lf::core::GameConfig& cfg, const lf::net
         const float trY = yRef + rowH * 0.5f - 4.0f;
         Rectangle hit{trX - 6.0f, yRef + 4.0f, trW + 12.0f, rowH - 8.0f};
         float norm = (maxV > minV) ? std::clamp((val - minV) / (maxV - minV), 0.0f, 1.0f) : 0.0f;
-        Vector2 mp = GetMousePosition();
+        Vector2 mp = lf::ui::UiSystemV32::GetMousePos();
         if (CheckCollisionPointRec(mp, hit) && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
             norm = std::clamp((mp.x - trX) / trW, 0.0f, 1.0f);
             val = minV + norm * (maxV - minV);
@@ -1207,7 +1251,7 @@ MenuAction MenuScreen::DrawStatsPage(lf::core::PlayerProfile& profile, const lf:
     }
 
     Rectangle nameBox{static_cast<float>(px + 118), static_cast<float>(py + 72), 230, 34};
-    if (CheckCollisionPointRec(GetMousePosition(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    if (CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         editingCallsign_ = true;
     }
     DrawRectangleRec(nameBox, editingCallsign_ ? Color{28, 42, 58, 255} : Color{18, 24, 30, 235});

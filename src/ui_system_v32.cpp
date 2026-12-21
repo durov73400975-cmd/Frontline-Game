@@ -53,6 +53,21 @@ float UiSystemV32::EaseOutQuad(float t) {
     return 1.0f - (1.0f - t) * (1.0f - t);
 }
 
+namespace { float g_activeMouseScale = 1.0f; }
+
+void UiSystemV32::SetActiveMouseScale(float scale) {
+    g_activeMouseScale = (scale > 0.05f) ? scale : 1.0f;
+}
+
+float UiSystemV32::GetActiveMouseScale() {
+    return g_activeMouseScale;
+}
+
+Vector2 UiSystemV32::GetMousePos() {
+    Vector2 raw = GetMousePosition();
+    return { raw.x / g_activeMouseScale, raw.y / g_activeMouseScale };
+}
+
 float UiSystemV32::ComputeResponsiveScale(int screenW, int screenH, float userScale) {
     float base = std::min(static_cast<float>(screenH) / 720.0f,
                           static_cast<float>(screenW) / 1100.0f);
@@ -201,7 +216,7 @@ bool UiSystemV32::DrawAdaptiveButton(Rectangle rect, const char* text, Color bas
     uint64_t key = (static_cast<uint64_t>(static_cast<int>(rect.x)) << 32) ^
                    (static_cast<uint64_t>(static_cast<int>(rect.y)) << 16) ^
                    static_cast<uint64_t>(std::hash<std::string_view>{}(text ? text : ""));
-    bool hover = CheckCollisionPointRec(GetMousePosition(), rect);
+    bool hover = CheckCollisionPointRec(UiSystemV32::GetMousePos(), rect);
     bool pressed = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     float& t = sHover[key];
     float target = (hover || active) ? 1.0f : 0.0f;

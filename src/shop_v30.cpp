@@ -1,5 +1,6 @@
 #include "shop_v30.hpp"
 #include "ui_font.hpp"
+#include "ui_system_v32.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -33,7 +34,7 @@ std::string ToLower(std::string s) {
 }
 
 bool DrawShopBtn(Rectangle r, const char* txt, Color base, Color hov, Color border, int fontSize = 14) {
-    bool hover = CheckCollisionPointRec(GetMousePosition(), r);
+    bool hover = CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), r);
     DrawRectangleRounded(r, 0.16f, 8, hover ? hov : base);
     DrawRectangleRoundedLinesEx(r, 0.16f, 8, 1.4f, hover ? border : Fade(border, 0.6f));
     int tw = lf::ui::MeasureTextU(txt, fontSize);
@@ -488,7 +489,7 @@ void ShopSystemV30::Draw(int viewW, int viewH,
 
         // Search & Sort row
         Rectangle sBox{tx, ly, leftW - 166.0f, 30.0f};
-        if (CheckCollisionPointRec(GetMousePosition(), sBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) editingSearch_ = true;
+        if (CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), sBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) editingSearch_ = true;
         else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) editingSearch_ = false;
         DrawRectangleRec(sBox, editingSearch_ ? Color{26, 42, 56, 255} : kBgCard);
         DrawRectangleLinesEx(sBox, 1.2f, editingSearch_ ? kCyan : Color{72, 92, 108, 170});
@@ -523,7 +524,7 @@ void ShopSystemV30::Draw(int viewW, int viewH,
             Rectangle cr{tx + c * (cardW + 8), ly + r * (cardH + 8), cardW, cardH};
             bool owned = IsOwned(it->id);
             bool sel = (selectedItemId_ == it->id);
-            bool hover = CheckCollisionPointRec(GetMousePosition(), cr);
+            bool hover = CheckCollisionPointRec(lf::ui::UiSystemV32::GetMousePos(), cr);
             DrawRectangleRounded(cr, 0.10f, 6, sel ? Color{34, 52, 66, 250} : (hover ? kCardHover : kBgCard));
             DrawRectangleRoundedLinesEx(cr, 0.10f, 6, sel ? 2.0f : 1.0f,
                                         owned ? kGreen : GetRarityColor(it->rarity));
@@ -550,7 +551,7 @@ void ShopSystemV30::Draw(int viewW, int viewH,
         for (const auto& c : catalog_) if (c.id == selectedItemId_) { selIt = &c; break; }
         if (selIt) {
             Rectangle vp{prX, contentY, prW, 212.0f};
-            Vector2 mp = GetMousePosition();
+            Vector2 mp = lf::ui::UiSystemV32::GetMousePos();
             if (CheckCollisionPointRec(mp, vp)) {
                 float wheel = GetMouseWheelMove();
                 if (std::fabs(wheel) > 0.01f) previewZoom_ = std::clamp(previewZoom_ - wheel * 0.25f, 1.6f, 4.8f);
