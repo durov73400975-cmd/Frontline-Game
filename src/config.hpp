@@ -78,6 +78,8 @@ struct GameConfig {
     // Identity / Default Map
     std::string playerName = "Soldier";
     std::string defaultMap = "bakhmut";
+    int language = 0; // 0=UK, 1=EN, 2=RU, 3=PL, 4=DE, 5=FR, 6=ES
+    int faction = 0;  // 0=ZSU, 1=ATO, 2=RF
 
     void ApplyPreset(int preset) {
         graphicsPreset = preset;

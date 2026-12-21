@@ -74,6 +74,8 @@ GameConfig LoadConfig(const std::string& path) {
 
         cfg.playerName = j.value("playerName", cfg.playerName);
         cfg.defaultMap = j.value("defaultMap", cfg.defaultMap);
+        cfg.language = std::clamp(j.value("language", cfg.language), 0, 6);
+        cfg.faction = std::clamp(j.value("faction", cfg.faction), 0, 2);
     } catch (...) {
     }
     return cfg;
@@ -128,7 +130,9 @@ bool SaveConfig(const std::string& path, const GameConfig& cfg) {
         {"showKillfeed", cfg.showKillfeed},
         {"showDamageNumbers", cfg.showDamageNumbers},
         {"playerName", cfg.playerName},
-        {"defaultMap", cfg.defaultMap}
+        {"defaultMap", cfg.defaultMap},
+        {"language", cfg.language},
+        {"faction", cfg.faction}
     };
 
     std::ofstream file(path);

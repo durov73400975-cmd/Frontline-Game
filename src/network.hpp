@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <string>
+#include <unordered_map>
 
 namespace lf::net {
 
@@ -11,7 +13,7 @@ enum class NetMode {
     Client
 };
 
-// Пакети синхронізації руйнувань, техніки та дронів для ENet / WebSocket-MQTT
+// Пакети синхронізації руйнувань, техніки, ботів та дронів для ENet / WebSocket-MQTT
 struct DamageSyncPacket {
     uint32_t boxIndex = 0;
     float hp = 0.0f;
@@ -50,11 +52,29 @@ struct DroneSyncPacket {
     uint8_t active = 0;
 };
 
+struct BotSyncPacket {
+    uint32_t seq = 0;
+    uint16_t botId = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float vx = 0.0f;
+    float vz = 0.0f;
+    float yaw = 0.0f;
+    uint8_t team = 0;
+    uint8_t state = 0;
+    uint8_t hp = 100;
+    uint8_t alive = 1;
+};
+
 struct PlayerStatePacket {
+    uint32_t seq = 0;
     uint32_t playerId = 0;
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
+    float vx = 0.0f;
+    float vz = 0.0f;
     float yaw = 0.0f;
     float pitch = 0.0f;
     uint8_t team = 0;
@@ -62,14 +82,23 @@ struct PlayerStatePacket {
     uint8_t hp = 100;
 };
 
+struct RemoteSnapshot {
+    double timestamp = 0.0;
+    PlayerStatePacket state{};
+};
+
 struct NetStatus {
     NetMode mode = NetMode::Offline;
     bool connected = false;
+    bool lowLatencyMode = true;
     std::string brokerUrl = "wss://broker.emqx.io:8084/mqtt";
     std::string topicPrefix = "lf_front26/";
     std::string roomCode = "LF-01";
+    int tickRateHz = 60;
     int pingMs = 0;
+    int jitterMs = 0;
     int remotePlayers = 0;
+    uint32_t packetsSent = 0;
 };
 
 class NetworkClient {
@@ -77,7 +106,12 @@ public:
     void SetOffline();
     void StartHost(const std::string& roomCode);
     void ConnectToRoom(const std::string& roomCode);
+    void SetLowLatencyMode(bool enabled);
+
     void Update(float dt, const PlayerStatePacket& localState);
+    void PushRemoteSnapshot(const PlayerStatePacket& state, double nowSec);
+    bool SampleInterpolatedPlayer(uint32_t playerId, double renderTimeSec, PlayerStatePacket& out) const;
+    void QueueBotSnapshot(const BotSyncPacket& pkt);
 
     const NetStatus& GetStatus() const { return status_; }
     const char* GetModeLabel() const;
@@ -85,6 +119,11 @@ public:
 private:
     NetStatus status_{};
     float sendTimer_ = 0.0f;
+    double simTime_ = 0.0;
+    uint32_t localSeq_ = 0;
+    std::deque<PlayerStatePacket> pendingInputs_;
+    std::deque<BotSyncPacket> botQueue_;
+    std::unordered_map<uint32_t, std::deque<RemoteSnapshot>> remoteHistory_;
 };
 
 } // namespace lf::net

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 
 #include <string>
 #include <vector>
@@ -113,6 +114,21 @@ struct ReconMarker {
     bool active = false;
 };
 
+struct DroneModelDef {
+    const char* id;
+    const char* name;
+    int price;
+    float maxSpeed;
+    float maxRange;
+    float batteryDrainMul;
+    bool hasPropGuards;
+    bool hasThermalFilter;
+    Color frameColor;
+};
+
+const std::vector<DroneModelDef>& GetDroneCatalog();
+const DroneModelDef& GetDroneModelById(const std::string& id);
+
 struct DroneState {
     bool active = false;
     Vector3 pos{};
@@ -131,6 +147,12 @@ struct DroneState {
     float zoomFov = 78.0f;
     float distFromOperator = 0.0f;
     DroneCamMode camMode = DroneCamMode::FpvNose;
+    std::string modelId = "scout_mini";
+    const char* modelName = "Scout Mini";
+    bool hasPropGuards = false;
+    bool hasThermalFilter = false;
+    float batteryDrainMul = 1.0f;
+    Color frameColor{34, 38, 42, 255};
     ReconMarker lastMarker{};
     Camera3D camera{};
 };
@@ -144,7 +166,7 @@ struct DroneBlastFx {
 
 class VehicleSystem {
 public:
-    void SpawnDefaults(const lf::world::Terrain& terrain);
+    void SpawnDefaults(const lf::world::Terrain& terrain, int faction = 0);
 
     void Update(float dt,
                 lf::world::Terrain& terrain,
@@ -162,6 +184,7 @@ public:
     void ToggleTurnSignal(int dir);
 
     // Observation drone (non-weaponized reconnaissance & map exploration)
+    void ApplyDroneModel(const std::string& modelId);
     void ToggleDrone(const Player& player);
     void CycleDroneCamera();
     void PingReconMarker(const lf::world::Terrain& terrain);
