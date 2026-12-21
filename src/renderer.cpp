@@ -1,5 +1,6 @@
 #include "touch.hpp"
 #include "renderer.hpp"
+#include "streets.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -921,6 +922,50 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
             for (float fy = 3.0f; fy < box.size.y - 1.0f; fy += 3.0f)
                 DrawShadedBox({drawPos.x, bottom + fy, drawPos.z}, {w, 0.10f, d}, ScaleLight(c, 0.82f));
         }
+        const float thin = std::min(box.size.x, box.size.z), wide = std::max(box.size.x, box.size.z);
+        const bool alongX = box.size.x >= box.size.z;
+        // Деталь на стіні: u - уздовж стіни, out - товщина разом із виступом
+        auto part = [&](float u, float v, float pw, float ph, float out, Color col) {
+            DrawShadedBox({drawPos.x + (alongX ? u : 0.0f), drawPos.y + v, drawPos.z + (alongX ? 0.0f : u)},
+                          {alongX ? pw : out, ph, alongX ? out : pw}, col);
+        };
+        // Вікна: рама, перехрестя, підвіконня, карниз і тепле світло в частині квартир
+        if (!box.structural && box.decor && dist < 95.0f * quality && thin <= 0.2f && wide >= 0.8f && wide <= 3.0f &&
+            box.size.y >= 0.9f && box.size.y <= 2.5f && box.color.r < 90 && box.color.b >= box.color.r) {
+            const unsigned pane = static_cast<unsigned>(std::fabs(box.center.x * 7.0f + box.center.y * 13.0f + box.center.z * 3.0f));
+            if (pane % 6u == 0u) part(0, 0, wide * 0.94f, box.size.y * 0.94f, thin + 0.01f, Color{232, 184, 104, 255});
+            const Color frame = ScaleLight(Color{214, 208, 196, 255}, lightMul);
+            const float hw = wide * 0.5f, hh = box.size.y * 0.5f, out = thin + 0.08f;
+            part(-hw, 0, 0.09f, box.size.y, out, frame);
+            part(hw, 0, 0.09f, box.size.y, out, frame);
+            part(0, hh, wide + 0.09f, 0.09f, out, frame);
+            part(0, -hh, wide + 0.3f, 0.12f, thin + 0.26f, frame);      // підвіконня
+            part(0, hh + 0.16f, wide + 0.22f, 0.1f, thin + 0.16f, ScaleLight(c, 2.2f));
+            if (dist < 55.0f * quality) {
+                part(0, 0, 0.06f, box.size.y, thin + 0.04f, frame);
+                part(0, hh * 0.3f, wide, 0.06f, thin + 0.04f, frame);
+            }
+        }
+        // Шви панелей і кутові пілястри на стінах
+        if (box.structural && !box.isRoof && !box.decor && dist < 55.0f * quality && box.size.y > 2.2f &&
+            wide > 2.0f && thin < 1.2f) {
+            for (float u = -wide * 0.5f + 2.4f; u < wide * 0.5f - 1.0f; u += 2.4f)
+                part(u, 0, 0.05f, box.size.y, thin + 0.02f, ScaleLight(c, 0.8f));
+            part(-wide * 0.5f + 0.12f, 0, 0.24f, box.size.y, thin + 0.12f, ScaleLight(c, 1.1f));
+            part(wide * 0.5f - 0.12f, 0, 0.24f, box.size.y, thin + 0.12f, ScaleLight(c, 1.1f));
+        }
+        // Дах: парапет, вентиляційні блоки та антена
+        if (box.isRoof && dist < 160.0f * quality && thin > 4.0f && box.size.y < 1.0f) {
+            const float top = drawPos.y + box.size.y * 0.5f, hx = box.size.x * 0.5f, hz = box.size.z * 0.5f;
+            const Color edge = ScaleLight(c, 1.2f), metal = ScaleLight(c, 0.75f);
+            for (float side : {-1.0f, 1.0f}) {
+                DrawShadedBox({drawPos.x, top + 0.25f, drawPos.z + side * (hz - 0.1f)}, {box.size.x, 0.5f, 0.2f}, edge);
+                DrawShadedBox({drawPos.x + side * (hx - 0.1f), top + 0.25f, drawPos.z}, {0.2f, 0.5f, box.size.z - 0.4f}, edge);
+                DrawShadedBox({drawPos.x + side * hx * 0.45f, top + 0.4f, drawPos.z}, {1.4f, 0.8f, 1.1f}, metal);
+            }
+            DrawShadedBox({drawPos.x, top + 1.6f, drawPos.z - hz * 0.4f}, {0.08f, 3.2f, 0.08f}, metal);
+            DrawShadedBox({drawPos.x, top + 2.8f, drawPos.z - hz * 0.4f}, {1.2f, 0.06f, 0.06f}, metal);
+        }
         // Контури ламають пакетну відмальовку, тому лише зовсім поруч
         if (cfg.shadowsEnabled && !box.isRoof && box.structural && dist < 40.0f) {
             DrawCubeWires(drawPos, box.size.x + 0.02f, box.size.y + 0.02f, box.size.z + 0.02f, Color{34, 34, 32, 75});
@@ -952,6 +997,8 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
                 DrawShadedBox({x, y + sz * 0.3f, z}, {sz * 1.6f, sz * 0.7f, sz}, ScaleLight(Color{122, 112, 102, 255}, lightMul));
             }
         }
+
+    lf::world::DrawStreets(terrain, camPos, 60.0f + 120.0f * quality, lightMul);
 
     lastRenderedBoxes_ = rendered;
     lastCulledBoxes_ = culled;

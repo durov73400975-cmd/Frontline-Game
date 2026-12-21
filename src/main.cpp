@@ -332,15 +332,18 @@ int main() {
         if (state == AppState::MainMenu) {
             // Cinematic rotating camera over Bakhmut / Mariupol / Avdiivka
             Camera3D menuCam{};
-            menuCam.position = {std::cos(elapsed * 0.10f) * 145.0f, 52.0f, std::sin(elapsed * 0.10f) * 145.0f};
+            menuCam.position = {std::cos(elapsed * 0.04f) * 170.0f, 48.0f, std::sin(elapsed * 0.04f) * 170.0f};
             menuCam.target = {0.0f, 6.0f, 0.0f};
             menuCam.up = {0.0f, 1.0f, 0.0f};
             menuCam.fovy = 58.0f;
             menuCam.projection = CAMERA_PERSPECTIVE;
 
+            // Небо на заході сонця
+            DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), Color{255, 214, 130, 255}, Color{176, 82, 40, 255});
+            const Color warm{255, 198, 140, 255};
             BeginMode3D(menuCam);
             DrawPlane({0.0f, -0.45f, 0.0f}, {6400.0f, 6400.0f}, terrain.GetOuterGroundColor());
-            if (terrain.HasGraphics()) DrawModel(terrain.GetModel(), terrain.GetMeshOrigin(), 1.0f, WHITE);
+            if (terrain.HasGraphics()) DrawModel(terrain.GetModel(), terrain.GetMeshOrigin(), 1.0f, warm);
             if (terrain.GetMapId() == "mariupol") {
                 DrawPlane({0.0f, terrain.GetWaterLevel(), 520.0f}, {1600.0f, 640.0f}, Color{36, 98, 138, 215});
             }
@@ -348,9 +351,9 @@ int main() {
                 if (box.destroyed || box.lodTier == 2) continue;
                 if (box.shape == 1) {
                     DrawCylinder({box.center.x, box.center.y - box.size.y * 0.5f, box.center.z},
-                                 box.size.x * 0.5f, box.size.x * 0.5f, box.size.y, 10, box.color);
+                                 box.size.x * 0.5f, box.size.x * 0.5f, box.size.y, 10, ColorTint(box.color, warm));
                 } else {
-                    DrawCube(box.center, box.size.x, box.size.y, box.size.z, box.color);
+                    DrawCube(box.center, box.size.x, box.size.y, box.size.z, ColorTint(box.color, warm));
                 }
             }
             EndMode3D();
@@ -369,7 +372,24 @@ int main() {
             }
         }
 
-        if (state == AppState::Playing) lf::touch::Draw();
+        if (state == AppState::Playing) {
+            // Червоне світіння, коли поранений і треба лікуватися
+            const bool hurt = !player.IsDead() && player.GetHealth() < 70.0f;
+            lf::touch::SetNeedHeal(hurt);
+            if (hurt) {
+                const int w = GetScreenWidth(), h = GetScreenHeight(), e = h / 5;
+                const float pulse = 0.55f + 0.45f * std::sin(static_cast<float>(GetTime()) * 5.0f);
+                const Color red = Fade(RED, (0.25f + 0.5f * (1.0f - player.GetHealth() / 70.0f)) * pulse), none = Fade(RED, 0.0f);
+                DrawRectangleGradientV(0, 0, w, e, red, none);
+                DrawRectangleGradientV(0, h - e, w, e, none, red);
+                DrawRectangleGradientH(0, 0, e, h, red, none);
+                DrawRectangleGradientH(w - e, 0, e, h, none, red);
+                const char* msg = player.GetBandages() > 0 ? "ЛІКУЙСЯ: БИНТ" : "ПОРАНЕНИЙ: НЕМАЄ БИНТІВ";
+                const int size = h / 24;
+                lf::ui::DrawTextU(msg, (w - lf::ui::MeasureTextU(msg, size)) / 2, h * 2 / 3, size, Fade(RAYWHITE, 0.6f + 0.4f * pulse));
+            }
+            lf::touch::Draw();
+        }
         EndDrawing();
     }
 

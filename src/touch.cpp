@@ -43,6 +43,7 @@ const std::vector<Button> kDefaults = {
 std::vector<Button> g_btn = kDefaults;
 Vector2 g_joy{.14f, .72f}, g_knob{0, 0}, g_look{0, 0};
 float g_scale = 1.0f;
+bool g_needHeal = false;
 bool g_loaded = false, g_edit = false, g_playing = false;
 std::map<int, int> g_owner;       // id пальця -> індекс кнопки / kJoy / kLook
 std::map<int, Vector2> g_last;    // попередня позиція пальця
@@ -171,6 +172,11 @@ void Draw() {
         const float r = Radius(b.r);
         DrawCircleV(p, r, Fade(b.down ? ORANGE : BLACK, b.down ? 0.7f : 0.35f));
         DrawCircleLines((int)p.x, (int)p.y, r, Fade(RAYWHITE, 0.6f));
+        if (g_needHeal && b.key == KEY_H) {
+            const float glow = 0.5f + 0.5f * std::sin(static_cast<float>(GetTime()) * 6.0f);
+            DrawCircleV(p, r * (1.25f + 0.2f * glow), Fade(GREEN, 0.25f + 0.25f * glow));
+            DrawCircleV(p, r, Fade(LIME, 0.6f));
+        }
         text(b.label, p, std::max(10, (int)(r * 0.38f)));
     }
     if (!g_edit) return;
@@ -181,6 +187,8 @@ void Draw() {
         text(names[i], {t.x + t.width / 2, t.y + t.height / 2}, (int)(t.height * 0.35f));
     }
 }
+
+void SetNeedHeal(bool need) { g_needHeal = need; }
 
 Vector2 Look() { return g_edit ? Vector2{0, 0} : g_look; }
 

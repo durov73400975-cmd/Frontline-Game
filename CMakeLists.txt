@@ -51,6 +51,7 @@ set(GAME_SOURCES
     src/renderer.cpp
     src/terrain.cpp
     src/touch.cpp
+    src/streets.cpp
     src/vehicles.cpp
     src/weapons.cpp
 )

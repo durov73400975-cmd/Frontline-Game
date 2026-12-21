@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <vector>
 #include <map>
+#include "raymath.h"
+#include "rlgl.h"
 
 #include "raylib.h"
 
@@ -33,7 +35,7 @@ float g_uiScale = 1.0f;   // усе меню малюється у віртуа�
 int ViewW() { return static_cast<int>(GetScreenWidth() / g_uiScale); }
 int ViewH() { return static_cast<int>(GetScreenHeight() / g_uiScale); }
 
-bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol, int fontSize = 18, Color border = Color{140, 158, 158, 165}) {
+bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol, int fontSize = 18, Color border = Color{90, 170, 255, 200}) {
     static std::map<int, float> anim;   // плавне підсвічування кожної кнопки
     const bool hover = CheckCollisionPointRec(GetMousePosition(), rect);
     float& t = anim[static_cast<int>(rect.x) * 4096 + static_cast<int>(rect.y)];
@@ -41,11 +43,11 @@ bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol,
 
     Rectangle r{rect.x + t * 6.0f, rect.y, rect.width, rect.height};
     DrawRectangleRounded({r.x, r.y + 4, r.width, r.height}, 0.3f, 12, Color{0, 0, 0, 90});
-    if (t > 0.02f) DrawRectangleRounded({r.x - 3, r.y - 3, r.width + 6, r.height + 6}, 0.34f, 12, Fade(kGold, 0.28f * t));
-    DrawRectangleRounded(r, 0.3f, 12, ColorLerp(baseCol, hoverCol, t));
+    if (t > 0.02f) DrawRectangleRounded({r.x - 3, r.y - 3, r.width + 6, r.height + 6}, 0.34f, 12, Fade(border, 0.22f * t));
+    DrawRectangleRounded(r, 0.14f, 8, ColorLerp(baseCol, hoverCol, t));
     DrawRectangleGradientV(static_cast<int>(r.x + 8), static_cast<int>(r.y + 2), static_cast<int>(r.width - 16),
                            static_cast<int>(r.height * 0.45f), Color{255, 255, 255, 30}, Color{255, 255, 255, 0});
-    DrawRectangleRoundedLinesEx(r, 0.3f, 12, 1.5f, ColorLerp(Fade(border, 0.55f), kGold, t));
+    DrawRectangleRoundedLinesEx(r, 0.3f, 12, 1.5f, ColorLerp(Fade(border, 0.25f), border, t));
     DrawRectangleRounded({r.x + 6, r.y + r.height * 0.22f, 3.0f + 2.0f * t, r.height * 0.56f}, 1.0f, 6, border);
 
     int size = fontSize;
@@ -57,23 +59,15 @@ bool DrawButton(Rectangle rect, const char* text, Color baseCol, Color hoverCol,
     return hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 
-// Фон: кольорове світло, що повільно рухається, та іскри
+// Фон: наша карта в теплому світлі заходу сонця
 void DrawBackdrop(bool isPause, bool mainPage) {
     const int w = ViewW(), h = ViewH();
-    const float t = static_cast<float>(GetTime());
-    DrawRectangle(0, 0, w, h, Color{6, 9, 18, static_cast<unsigned char>(isPause ? 170 : 80)});
-    DrawCircleGradient(static_cast<int>(w * 0.75f + std::sin(t * 0.23f) * 160), static_cast<int>(h * 0.2f),
-                       h * 0.75f, Color{40, 120, 255, 60}, Color{40, 120, 255, 0});
-    DrawCircleGradient(static_cast<int>(w * 0.55f + std::cos(t * 0.31f) * 190), h,
-                       h * 0.7f, Color{255, 130, 30, 75}, Color{255, 130, 30, 0});
-    DrawRectangleGradientH(0, 0, mainPage ? w * 2 / 3 : w, h, Color{4, 7, 14, 240}, Color{4, 7, 14, static_cast<unsigned char>(mainPage ? 0 : 190)});
-    for (int i = 0; i < 70; ++i) {
-        const float speed = 18.0f + (i * 7) % 40;
-        const float y = h - std::fmod(t * speed + i * 97.0f, h + 20.0f);
-        const float x = std::fmod(i * 191.0f, static_cast<float>(w)) + std::sin(t * 0.8f + i) * 22.0f;
-        const float a = 0.25f + 0.25f * std::sin(t * 3.0f + i);
-        DrawCircleV({x, y}, 1.2f + i % 3, Fade(Color{255, 180, 80, 255}, a));
-    }
+    const float pulse = 1.0f + 0.04f * std::sin(static_cast<float>(GetTime()) * 0.7f);
+    DrawRectangle(0, 0, w, h, Color{40, 16, 4, static_cast<unsigned char>(isPause ? 120 : 30)});
+    DrawCircleGradient(static_cast<int>(w * 0.68f), static_cast<int>(h * 0.16f), h * 0.85f * pulse,
+                       Color{255, 214, 120, 130}, Color{255, 140, 40, 0});
+    DrawRectangleGradientH(0, 0, w, h, Color{22, 10, 4, 190}, Color{22, 10, 4, static_cast<unsigned char>(mainPage ? 0 : 170)});
+    DrawRectangleGradientV(0, h - 240, w, 240, Color{14, 6, 2, 0}, Color{14, 6, 2, 225});
 }
 
 void DrawStatBar(int x, int y, int w, int h, float ratio, Color fill) {
@@ -138,96 +132,115 @@ MenuAction MenuScreen::DrawMainPage(bool isPause,
                                     const lf::gameplay::BotSystem& bots,
                                     const lf::net::NetworkClient& net,
                                     const lf::core::PlayerProfile& profile) {
+    using lf::core::Txt;
     const int lang = activeCfg_ ? activeCfg_->language : 0;
+    auto say = [lang](const char* ua, const char* en, const char* ru) { return lang == 0 ? ua : (lang == 2 ? ru : en); };
     static double opened = 0.0, lastSeen = -1.0;
     const double now = GetTime();
     if (now - lastSeen > 0.2) opened = now;
     lastSeen = now;
-    const float k = std::min(1.0f, static_cast<float>(now - opened) / 0.55f);
-    const float ease = 1.0f - (1.0f - k) * (1.0f - k) * (1.0f - k);
-    const int px = static_cast<int>(-430 + 494 * ease);   // колонка виїжджає зліва
-    const int panelW = 420;
+    const float age = static_cast<float>(now - opened);
+    const int w = ViewW(), h = ViewH();
+    const Color orange{240, 138, 40, 255};
 
-    const char* paused[] = {"ПАУЗА", "PAUSED", "ПАУЗА", "PAUZA", "PAUSE", "PAUSE", "PAUSA"};
-    const char* title = isPause ? paused[lang % 7] : "LINIA FRONTA";
-    const int titleSize = isPause ? 78 : 62;
-    lf::ui::DrawTextU(title, px + 3, 62, titleSize, Color{0, 0, 0, 170});
-    lf::ui::DrawTextU(title, px, 58, titleSize, Color{255, 236, 190, 255});
-    const float pulse = 0.75f + 0.25f * std::sin(static_cast<float>(now) * 2.0f);
-    DrawRectangleGradientH(px, 138, static_cast<int>(panelW * pulse * ease), 4, kGold, Fade(kCyan, 0.0f));
-    lf::ui::DrawTextU(TextFormat("%s  •  %s", terrain.GetCurrentMapInfo().displayName, bots.GetModeName()), px, 150, 18, kCyan);
+    // Увесь лівий блок трохи нахилений, як на афіші
+    const Vector2 origin{80.0f, 390.0f};
+    const float tilt = -5.0f;
+    const Vector2 mouse = Vector2Rotate(Vector2Subtract(GetMousePosition(), origin), -tilt * DEG2RAD);
+    const bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    rlPushMatrix();
+    rlTranslatef(origin.x, origin.y, 0.0f);
+    rlRotatef(tilt, 0.0f, 0.0f, 1.0f);
 
-    float bx = static_cast<float>(px);
-    float bw = static_cast<float>(panelW);
-    float y = 188.0f;
+    auto ribbon = [](float x, float y, float height, const char* text) {   // вертикальна смуга з підписом
+        DrawRectangleRec({x - 34, y, 26, height}, Color{12, 10, 9, 220});
+        DrawRectangleRec({x, y, 50, height}, Color{12, 10, 9, 235});
+        int size = 22;
+        while (size > 10 && lf::ui::MeasureTextU(text, size) > height - 16) --size;
+        rlPushMatrix();
+        rlTranslatef(x + 25 + size * 0.5f, y + (height - lf::ui::MeasureTextU(text, size)) * 0.5f, 0.0f);
+        rlRotatef(90.0f, 0.0f, 0.0f, 1.0f);
+        lf::ui::DrawTextU(text, 0, 0, size, Color{235, 228, 214, 255});
+        rlPopMatrix();
+    };
 
-    if (DrawButton({bx, y, bw, 62}, isPause ? lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Resume) : lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Play), kBtnAccent, kBtnAccHover, 28, kGold)) {
-        return MenuAction::StartOrResume;
+    // Картка вибраної карти
+    const auto& map = terrain.GetCurrentMapInfo();
+    const Rectangle card{74, -278, 330, 128};
+    const bool onCard = CheckCollisionPointRec(mouse, card);
+    ribbon(0, card.y, card.height, say("КАРТА", "MAP", "КАРТА"));
+    DrawRectangleRec(card, onCard ? Color{255, 250, 240, 250} : Color{240, 234, 222, 235});
+    DrawRectangleRec({card.x, card.y + 94, card.width, 34}, Color{20, 17, 15, 245});
+    lf::ui::DrawTextU(map.displayName, 90, -262, 34, Color{30, 24, 20, 255});
+    lf::ui::DrawTextU(map.region, 90, -222, 15, Color{150, 70, 20, 255});
+    lf::ui::DrawTextU(map.sizeLabel, 90, -202, 14, Color{70, 60, 52, 255});
+    lf::ui::DrawTextU(say("Змінити карту", "Change map", "Сменить карту"), 90, -176, 16, RAYWHITE);
+
+    static float anim[10] = {};
+    static int selected = 0;
+    int hit = -1;
+    const char* items[] = {
+        lf::core::Tr(lang, isPause ? Txt::Resume : Txt::Play),
+        lf::core::Tr(lang, Txt::Shop),
+        lf::core::Tr(lang, Txt::Inventory),
+        lf::core::Tr(lang, Txt::Settings),
+        lf::core::Tr(lang, Txt::Stats),
+        isPause ? lf::core::Tr(lang, Txt::ReturnLobby) : nullptr,
+        lf::core::Tr(lang, Txt::Exit)};
+    float y = -116.0f;
+    ribbon(0, y, isPause ? 366.0f : 318.0f, say("ОСНОВНЕ МЕНЮ", "MAIN MENU", "ОСНОВНОЕ МЕНЮ"));
+    for (int i = 0; i < 7; ++i) {
+        if (!items[i]) continue;
+        const float rowH = i == 0 ? 66.0f : 48.0f;
+        const Rectangle row{64, y, 400, rowH};
+        const bool hover = CheckCollisionPointRec(mouse, row);
+        if (hover) selected = i;
+        anim[i] += ((selected == i ? 1.0f : 0.0f) - anim[i]) * std::min(1.0f, GetFrameTime() * 14.0f);
+        const float k = std::clamp((age - i * 0.05f) / 0.3f, 0.0f, 1.0f);
+        const float x = 76.0f - (1.0f - k) * (1.0f - k) * 120.0f + anim[i] * 10.0f;
+        int size = i == 0 ? 50 : 36;
+        while (size > 18 && lf::ui::MeasureTextU(items[i], size) > 370) --size;
+        const float tw = static_cast<float>(lf::ui::MeasureTextU(items[i], size));
+        if (anim[i] > 0.02f) DrawRectangleRec({x - 12, y + 3, (tw + 58) * anim[i], rowH - 6}, Fade(orange, anim[i]));
+        const int ty = static_cast<int>(y + (rowH - size) * 0.5f);
+        if (selected != i) lf::ui::DrawTextU(items[i], static_cast<int>(x) + 2, ty + 3, size, Fade(BLACK, 0.6f * k));
+        lf::ui::DrawTextU(items[i], static_cast<int>(x), ty, size, Fade(selected == i ? Color{32, 20, 10, 255} : Color{240, 232, 218, 255}, k));
+        if (selected == i) {
+            const float ax = x + tw + 18, ay = y + rowH * 0.5f;
+            DrawLineEx({ax, ay - 11}, {ax + 11, ay}, 5.0f, RAYWHITE);
+            DrawLineEx({ax + 11, ay}, {ax, ay + 11}, 5.0f, RAYWHITE);
+        }
+        if (hover && click) hit = i;
+        y += rowH;
     }
-    y += 74;
-    if (DrawButton({bx, y, bw * 0.48f, 38}, TextFormat("%s: %s", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Mode), bots.GetModeName()), kBtnBase, kBtnHover, 16)) {
+    rlPopMatrix();
+
+    if (click && onCard) page_ = MenuPage::Maps;
+    if (hit == 0) return MenuAction::StartOrResume;
+    if (hit == 1) page_ = MenuPage::Shop;
+    if (hit == 2) page_ = MenuPage::Inventory;
+    if (hit == 3) page_ = MenuPage::Settings;
+    if (hit == 4) page_ = MenuPage::Stats;
+    if (hit == 5) return MenuAction::ReturnToLobby;
+    if (hit == 6) return MenuAction::ExitGame;
+
+    lf::ui::DrawTextU("LINIA FRONTA", w - lf::ui::MeasureTextU("LINIA FRONTA", 46) - 48, 40, 46, Color{255, 244, 222, 255});
+    const char* info = TextFormat("$%d   •   %d/44", activeCredits_, static_cast<int>(profile.ownedWeapons.size()));
+    lf::ui::DrawTextU(info, w - lf::ui::MeasureTextU(info, 20) - 48, 92, 20, Color{255, 220, 160, 255});
+
+    // Режим, сторона, мова та мережа внизу праворуч
+    const float bw = 190.0f, x1 = w - bw * 2 - 58, x2 = w - bw - 48, y1 = h - 118.0f, y2 = h - 66.0f;
+    const Color base{22, 16, 12, 215}, over{120, 70, 28, 245};
+    if (DrawButton({x1, y1, bw, 42}, TextFormat("%s: %s", lf::core::Tr(lang, Txt::Mode), bots.GetModeName()), base, over, 16, orange))
         return MenuAction::CycleMode;
-    }
-    int curFac = activeCfg_ ? activeCfg_->faction : 0;
-    Color facAccent = (curFac == 0) ? Color{88, 172, 240, 255} : (curFac == 1 ? Color{220, 194, 72, 255} : Color{220, 88, 76, 255});
-    if (DrawButton({bx + bw * 0.52f, y, bw * 0.48f, 38}, TextFormat("%s: %s", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Faction), lf::core::GetFactionShort(curFac)), Color{32, 40, 48, 240}, Color{48, 60, 72, 255}, 16, facAccent)) {
+    if (DrawButton({x2, y1, bw, 42}, TextFormat("%s: %s", lf::core::Tr(lang, Txt::Faction), lf::core::GetFactionShort(activeCfg_ ? activeCfg_->faction : 0)), base, over, 16, orange))
         return MenuAction::CycleFaction;
-    }
-    y += 48;
-    if (DrawButton({bx, y, bw, 40}, TextFormat("%s (%s)", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::SelectMap), terrain.GetCurrentMapInfo().displayName), kBtnBase, kBtnHover, 17)) {
-        page_ = MenuPage::Maps;
-    }
-    y += 48;
-    if (DrawButton({bx, y, bw, 40}, TextFormat("%s (44 | %d)", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Shop), static_cast<int>(profile.ownedWeapons.size())), kBtnBase, kBtnHover, 16)) {
-        page_ = MenuPage::Shop;
-    }
-    y += 48;
-    if (DrawButton({bx, y, bw, 40}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Inventory), kBtnBase, kBtnHover, 17)) {
-        page_ = MenuPage::Inventory;
-    }
-    y += 48;
-    if (DrawButton({bx, y, bw, 40}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Settings), kBtnBase, kBtnHover, 15)) {
-        page_ = MenuPage::Settings;
-    }
-    y += 48;
-    if (DrawButton({bx, y, bw, 40}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Stats), kBtnBase, kBtnHover, 17)) {
-        page_ = MenuPage::Stats;
-    }
-    y += 48;
-    if (DrawButton({bx, y, bw * 0.58f, 40}, TextFormat("%s: %s", lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Language), lf::core::GetLanguageName(activeCfg_ ? activeCfg_->language : 0)),
-                   Color{32, 54, 68, 240}, Color{48, 82, 102, 255}, 15, kCyan)) {
-        if (activeCfg_) activeCfg_->language = (activeCfg_->language + 1) % lf::core::kLangCount;
+    if (DrawButton({x1, y2, bw, 42}, lf::core::GetLanguageName(lang), base, over, 16, orange)) {
+        if (activeCfg_) activeCfg_->language = (lang + 1) % lf::core::kLangCount;
         return MenuAction::ApplyGraphics;
     }
-    if (DrawButton({bx + bw * 0.61f, y, bw * 0.39f, 40}, TextFormat("NET: %s", net.GetModeLabel()), kBtnBase, kBtnHover, 16)) {
+    if (DrawButton({x2, y2, bw, 42}, TextFormat("NET: %s", net.GetModeLabel()), base, over, 16, orange))
         return MenuAction::ToggleOnline;
-    }
-    y += 48;
-    if (isPause) {
-        if (DrawButton({bx, y, bw * 0.58f, 40}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::ReturnLobby), Color{74, 58, 30, 240}, Color{112, 86, 42, 255}, 17)) {
-            page_ = MenuPage::Main;
-            return MenuAction::ReturnToLobby;
-        }
-    }
-    if (DrawButton({isPause ? bx + bw * 0.61f : bx, y, isPause ? bw * 0.39f : bw, 40}, lf::core::Tr(lang, lf::core::Txt::Exit), kBtnDanger, kBtnDangHover, 17)) {
-        return MenuAction::ExitGame;
-    }
-
-    // Картка карти праворуч
-    const int w = ViewW();
-    if (w > 900) {
-        const int cw = 390;
-        const float cx = w - (cw + 40) * ease, cy = 430.0f + std::sin(static_cast<float>(now) * 1.3f) * 4.0f;
-        const auto& info = terrain.GetCurrentMapInfo();
-        DrawRectangleRounded({cx, cy, (float)cw, 180}, 0.12f, 12, Color{10, 16, 30, 215});
-        DrawRectangleRoundedLinesEx({cx, cy, (float)cw, 180}, 0.12f, 12, 1.5f, Fade(kCyan, 0.6f));
-        const int tx = static_cast<int>(cx) + 24, ty = static_cast<int>(cy);
-        lf::ui::DrawTextU(info.displayName, tx, ty + 18, 32, kGold);
-        lf::ui::DrawTextU(info.region, tx, ty + 58, 16, kCyan);
-        lf::ui::DrawTextU(info.sizeLabel, tx, ty + 88, 16, RAYWHITE);
-        lf::ui::DrawTextU(info.landmarks, tx, ty + 118, 13, kMuted);
-        lf::ui::DrawTextU(TextFormat("$%d   •   %d/44", activeCredits_, static_cast<int>(profile.ownedWeapons.size())), tx, ty + 146, 16, kGreenOk);
-    }
 
     return MenuAction::None;
 }

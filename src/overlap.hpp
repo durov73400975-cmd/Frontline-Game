@@ -25,6 +25,35 @@ inline bool Hit(const Rect& a, const Rect& b, float gap) {
     return a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.z0 < b.z1 + gap && b.z0 < a.z1 + gap;
 }
 
+inline std::vector<Rect> g_solid, g_paths;   // перешкоди та вулички до будинків
+inline int g_layout = 0;
+
+// Пряма вуличка від стіни будинку до найближчої дороги, не крізь стіни й воду
+template <class Road, class Water>
+void AddPath(const Rect& h, Road road, Water water) {
+    const float mx = (h.x0 + h.x1) * 0.5f, mz = (h.z0 + h.z1) * 0.5f;
+    Rect best; float bestLen = 81.0f;
+    for (int side = 0; side < 4; ++side) {
+        const float dx = side == 0 ? 1.0f : side == 1 ? -1.0f : 0.0f;
+        const float dz = side == 2 ? 1.0f : side == 3 ? -1.0f : 0.0f;
+        const float sx = dx > 0 ? h.x1 : dx < 0 ? h.x0 : mx, sz = dz > 0 ? h.z1 : dz < 0 ? h.z0 : mz;
+        for (float d = 0.5f; d < bestLen; d += 0.5f) {
+            const float x = sx + dx * d, z = sz + dz * d;
+            const Rect tip{x - 1.5f, z - 1.5f, x + 1.5f, z + 1.5f};
+            bool blocked = water(x, z) || water(tip.x0, tip.z0) || water(tip.x1, tip.z1);
+            for (const auto& s : g_solid) blocked = blocked || (Hit(tip, s, 0.0f) && !Hit(s, h, 0.0f));
+            if (blocked) break;
+            if (road(x, z)) {
+                bestLen = d;
+                best = {std::min(sx, x) - (dz != 0 ? 1.5f : 0.0f), std::min(sz, z) - (dx != 0 ? 1.5f : 0.0f),
+                        std::max(sx, x) + (dz != 0 ? 1.5f : 0.0f), std::max(sz, z) + (dx != 0 ? 1.5f : 0.0f)};
+                break;
+            }
+        }
+    }
+    if (bestLen <= 80.0f) g_paths.push_back(best);
+}
+
 // road/water: bool(x, z); move: void(range, dx, dz)
 template <class V, class Road, class Water, class Move>
 void Resolve(V& boxes, Road road, Water water, Move move) {
@@ -89,6 +118,12 @@ void Resolve(V& boxes, Road road, Water water, Move move) {
         if (bad) for (std::size_t i = r.begin; i < r.end; ++i) dead[i] = 1;
         else solid.push_back(f);
     }
+
+    g_solid = solid;
+    g_paths.clear();
+    ++g_layout;
+    for (const auto& r : big)
+        if (!dead[r.begin]) AddPath(footprint(r), road, water);
 
     std::size_t n = 0;
     for (std::size_t i = 0; i < boxes.size(); ++i) if (!dead[i]) boxes[n++] = boxes[i];
