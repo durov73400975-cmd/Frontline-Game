@@ -1,0 +1,48 @@
+{
+  "version": "2.0",
+  "pipeline": "GLB/GLTF Skeletal Rig + PBR Shader + Modular Gear Sockets",
+  "fallback": "Procedural 21-bone skeleton remains active until .glb files are placed in assets/models/",
+  "shaders": {
+    "desktop_opengl33": {
+      "vertex": "assets/shaders/character_pbr.vs",
+      "fragment": "assets/shaders/character_pbr.fs"
+    },
+    "android_gles2": {
+      "vertex": "assets/shaders/character_pbr_es2.vs",
+      "fragment": "assets/shaders/character_pbr_es2.fs"
+    }
+  },
+  "characters": {
+    "zsu": "assets/models/characters/zsu_soldier.glb",
+    "ato": "assets/models/characters/ato_soldier.glb",
+    "rf":  "assets/models/characters/rf_soldier.glb",
+    "fp_arms": "assets/models/characters/fp_arms.glb"
+  },
+  "animations": {
+    "soldier_shared": "assets/animations/humanoid/soldier_anims.glb",
+    "fp_arms_shared": "assets/animations/humanoid/fp_arms_anims.glb",
+    "required_clips": [
+      "idle", "walk", "jog", "sprint",
+      "crouch_idle", "crouch_walk", "prone_idle", "prone_crawl",
+      "jump", "reload", "interact", "enter_vehicle",
+      "exit_vehicle", "seated", "treat", "death"
+    ]
+  },
+  "gear_sockets": {
+    "helmet":   ["helmets/fast_highcut.glb", "helmets/fast_nvg.glb", "helmets/mich_ach.glb", "helmets/heavy_visor.glb"],
+    "vest":     ["vests/plate_carrier.glb", "vests/chest_rig.glb", "vests/iotv_heavy.glb"],
+    "backpack": ["backpacks/assault_20l.glb", "backpacks/radio_pack.glb", "backpacks/medic_pack.glb", "backpacks/bergen_45l.glb"],
+    "goggles":  ["goggles/flipped_up.glb", "goggles/tinted.glb", "goggles/clear.glb"],
+    "pouches":  ["pouches/rifle_mag_3x.glb", "pouches/heavy_mag_4x.glb", "pouches/medic_ifak.glb"],
+    "gloves":   ["gloves/tactical_gloves.glb"]
+  },
+  "supported_bone_naming": ["Mixamo (mixamorig:RightHand)", "Unreal (hand_r, spine_03)", "Blender (hand.r, spine2)", "Arma-style (HandR, Chest, Head)"],
+  "material_classes": {
+    "Fabric":         { "roughness": 0.88, "metallic": 0.00 },
+    "NylonGear":      { "roughness": 0.78, "metallic": 0.04 },
+    "PaintedMetal":   { "roughness": 0.38, "metallic": 0.72 },
+    "PolymerPlastic": { "roughness": 0.46, "metallic": 0.08 },
+    "GlassLens":      { "roughness": 0.08, "metallic": 0.15 },
+    "Skin":           { "roughness": 0.68, "metallic": 0.00 }
+  }
+}

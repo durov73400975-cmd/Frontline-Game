@@ -1,0 +1,105 @@
+{
+  "version": "1.0",
+  "models": [
+    {
+      "file": "assets/models/world/vehicles/sedan.glb",
+      "bytes": 38768,
+      "verts": 632,
+      "tris": 492
+    },
+    {
+      "file": "assets/models/world/vehicles/city_bus.glb",
+      "bytes": 25108,
+      "verts": 408,
+      "tris": 308
+    },
+    {
+      "file": "assets/models/world/vehicles/cargo_truck.glb",
+      "bytes": 26996,
+      "verts": 456,
+      "tris": 384
+    },
+    {
+      "file": "assets/models/world/vehicles/train_car.glb",
+      "bytes": 19716,
+      "verts": 288,
+      "tris": 144
+    },
+    {
+      "file": "assets/models/world/props/street_lamp.glb",
+      "bytes": 8868,
+      "verts": 136,
+      "tris": 104
+    },
+    {
+      "file": "assets/models/world/props/bus_stop.glb",
+      "bytes": 11792,
+      "verts": 168,
+      "tris": 84
+    },
+    {
+      "file": "assets/models/world/props/tree_pine.glb",
+      "bytes": 10036,
+      "verts": 156,
+      "tris": 140
+    },
+    {
+      "file": "assets/models/world/props/tree_oak.glb",
+      "bytes": 9348,
+      "verts": 136,
+      "tris": 84
+    },
+    {
+      "file": "assets/models/world/props/bench.glb",
+      "bytes": 6808,
+      "verts": 96,
+      "tris": 48
+    },
+    {
+      "file": "assets/models/world/props/port_crane.glb",
+      "bytes": 13212,
+      "verts": 192,
+      "tris": 96
+    },
+    {
+      "file": "assets/models/world/buildings/panel_house.glb",
+      "bytes": 100260,
+      "verts": 1512,
+      "tris": 756
+    },
+    {
+      "file": "assets/models/world/buildings/private_house.glb",
+      "bytes": 9952,
+      "verts": 138,
+      "tris": 66
+    },
+    {
+      "file": "assets/models/world/buildings/shop.glb",
+      "bytes": 8628,
+      "verts": 120,
+      "tris": 60
+    },
+    {
+      "file": "assets/models/world/buildings/school.glb",
+      "bytes": 80860,
+      "verts": 1224,
+      "tris": 612
+    },
+    {
+      "file": "assets/models/world/buildings/hospital.glb",
+      "bytes": 95344,
+      "verts": 1440,
+      "tris": 720
+    }
+  ],
+  "textures": [
+    "concrete_panel: albedo/normal/roughness (512x512)",
+    "brick_wall: albedo/normal/roughness (512x512)",
+    "asphalt_road: albedo/normal/roughness (512x512)",
+    "sidewalk_tile: albedo/normal/roughness (512x512)",
+    "roof_slate: albedo/normal/roughness (512x512)",
+    "grass_field: albedo/normal/roughness (512x512)",
+    "plaster_wall: albedo/normal/roughness (512x512)",
+    "metal_industrial: albedo/normal/roughness (512x512)"
+  ]
+}

@@ -60,6 +60,7 @@ int main() {
     lf::net::NetworkClient net;
     lf::world::EnvironmentSystem env;
     lf::render::Renderer renderer;
+    renderer.Init();
     lf::ui::MenuScreen menu;
 
     enum class AppState { MainMenu, Playing, Paused };
@@ -209,8 +210,8 @@ int main() {
             }
 
             if (lf::touch::KeyPressed(KEY_M)) cycleMap();
-            if (lf::touch::KeyPressed(KEY_F5)) env.CycleWeather();
-            if (lf::touch::KeyPressed(KEY_F6)) env.CycleTimeOfDay();
+            if (lf::touch::KeyPressed(KEY_F5) || lf::touch::KeyPressed(KEY_Y)) env.CycleWeather();
+            if (lf::touch::KeyPressed(KEY_F6) || lf::touch::KeyPressed(KEY_T)) env.CycleTimeOfDay();
             if (vehicles.IsInDrone()) {
                 audio.PlayDroneHum(vehicles.GetDrone().throttle);
                 if (lf::touch::KeyPressed(cfg.keys.droneCamera)) vehicles.CycleDroneCamera();
@@ -224,7 +225,21 @@ int main() {
                 if (lf::touch::KeyPressed(cfg.keys.vehSignalRight)) vehicles.ToggleTurnSignal(1);
                 if (lf::touch::KeyPressed(cfg.keys.vehSeatNext)) vehicles.CycleSeat();
             }
-            if (lf::touch::KeyPressed(cfg.keys.vehEnterExit)) vehicles.ToggleVehicle(player, terrain);
+            if (lf::touch::KeyPressed(cfg.keys.vehEnterExit)) {
+                bool wasInVeh = vehicles.IsInVehicle();
+                vehicles.ToggleVehicle(player, terrain);
+                if (vehicles.IsInVehicle() != wasInVeh) {
+                    player.TriggerVehicleTransition(vehicles.IsInVehicle(), 0.65f);
+                } else {
+                    player.TriggerInteract(0.85f);
+                }
+            }
+            // Quick tactical gear preset switch [K]: Rifleman -> Recon/NVG -> Medic -> Heavy -> Urban -> Desert
+            if (lf::touch::KeyPressed(KEY_K)) {
+                profile.gearPreset = (profile.gearPreset + 1) % lf::character::CharacterSystem::GetGearPresetCount();
+                lf::core::SaveProfile("profile.json", profile);
+                audio.PlayReload();
+            }
             if (lf::touch::KeyPressed(cfg.keys.droneToggle)) { vehicles.ApplyDroneModel(profile.selectedDrone); vehicles.ToggleDrone(player); }
 
             if (!player.IsDead() && !vehicles.IsInVehicle() && !vehicles.IsInDrone()) {
@@ -252,6 +267,12 @@ int main() {
             float effSens = player.IsAiming() ? cfg.mouseSensitivity * cfg.adsSensitivity : cfg.mouseSensitivity;
             if (!vehicles.IsInVehicle() && !vehicles.IsInDrone()) {
                 player.Update(dt, terrain, effSens);
+                int stepSurf = 0;
+                float stepInt = 0.0f;
+                if (player.ConsumeFootstepEvent(stepSurf, stepInt)) {
+                    float pitch = player.IsSprinting() ? 1.12f : (player.GetStance() == lf::gameplay::Stance::Crouching ? 0.88f : 1.0f);
+                    audio.PlayFootstep(stepSurf, stepInt, pitch);
+                }
             } else if (lf::touch::KeyPressed(KEY_TAB) || lf::touch::KeyPressed(KEY_L)) {
                 player.Update(0.0f, terrain, effSens);
             }
@@ -320,9 +341,23 @@ int main() {
             pkt.x = player.GetPosition().x;
             pkt.y = player.GetPosition().y;
             pkt.z = player.GetPosition().z;
+            pkt.vx = player.GetVelocity().x;
+            pkt.vz = player.GetVelocity().z;
             pkt.yaw = player.GetYaw();
             pkt.pitch = player.GetPitch();
+            pkt.stance = static_cast<uint8_t>(player.GetStance());
             pkt.hp = static_cast<uint8_t>(player.GetHealth());
+            pkt.gearPreset = static_cast<uint8_t>(profile.gearPreset);
+            pkt.animState = static_cast<uint8_t>(player.GetAnimState());
+            pkt.animPhase = lf::character::CharacterSystem::PackAnimPhase(player.GetWalkPhase());
+            pkt.weaponCat = static_cast<uint8_t>(weapons.GetCurrentSlot().def->category);
+            pkt.flags = 0;
+            if (player.IsAiming()) pkt.flags |= 0x01;
+            if (player.IsSprinting()) pkt.flags |= 0x02;
+            if (weapons.IsReloading()) pkt.flags |= 0x04;
+            if (player.IsInteracting()) pkt.flags |= 0x08;
+            if (vehicles.IsInVehicle()) pkt.flags |= 0x10;
+            if (player.IsDead()) pkt.flags |= 0x20;
             net.Update(dt, pkt);
         }
 
@@ -361,7 +396,7 @@ int main() {
             auto act = menu.Draw(false, cfg, profile, player, weapons, terrain, bots, net);
             handleMenuAction(act);
         } else {
-            renderer.DrawWorld(terrain, env, player, weapons, bots, vehicles, cfg, elapsed);
+            renderer.DrawWorld(terrain, env, player, weapons, bots, vehicles, cfg, elapsed, profile.gearPreset, &net);
             lf::ui::DrawHud(terrain, player, weapons, bots, vehicles, cfg,
                             renderer.GetLastRenderedBoxes(), renderer.GetLastCulledBoxes(),
                             lf::touch::KeyDown(KEY_P));
@@ -395,6 +430,7 @@ int main() {
 
     syncProfile();
     audio.Shutdown();
+    renderer.Shutdown();
     terrain.UnloadGraphics();
     lf::core::SaveConfig("config.json", cfg);
     lf::ui::UnloadUiFont();

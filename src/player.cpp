@@ -38,6 +38,43 @@ void Player::Respawn(const lf::world::Terrain& terrain) {
     breath_ = 4.0f;
     holdingBreath_ = false;
     breathExhausted_ = false;
+    velocity_ = {0.0f, 0.0f, 0.0f};
+    groundNormal_ = {0.0f, 1.0f, 0.0f};
+    walkPhase_ = 0.0f;
+    lastStepHalfCycle_ = 0.0f;
+    crouchBlend_ = 0.0f;
+    proneBlend_ = 0.0f;
+    interactTimer_ = 0.0f;
+    interactDuration_ = 0.0f;
+    vehicleAnimTimer_ = 0.0f;
+    vehicleAnimDuration_ = 0.0f;
+    footstepPending_ = false;
+    animState_ = lf::character::AnimState::Idle;
+    speedTier_ = lf::character::SpeedTier::Jog;
+}
+
+void Player::TriggerInteract(float duration) {
+    if (IsDead()) return;
+    interactDuration_ = std::max(0.25f, duration);
+    interactTimer_ = interactDuration_;
+}
+
+void Player::TriggerVehicleTransition(bool entering, float duration) {
+    vehicleEntering_ = entering;
+    vehicleAnimDuration_ = std::max(0.25f, duration);
+    vehicleAnimTimer_ = vehicleAnimDuration_;
+}
+
+float Player::GetHorizontalSpeed() const {
+    return std::sqrt(velocity_.x * velocity_.x + velocity_.z * velocity_.z);
+}
+
+bool Player::ConsumeFootstepEvent(int& outSurface, float& outIntensity) {
+    if (!footstepPending_) return false;
+    footstepPending_ = false;
+    outSurface = static_cast<int>(currentSurface_);
+    outIntensity = footstepIntensity_;
+    return true;
 }
 
 void Player::ApplyRecoil(float pitchKick, float yawKick) {
@@ -237,19 +274,80 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
         stamina_ = std::min(maxStamina_, stamina_ + regen * dt);
     }
 
-    float baseSpeed = 5.8f;
-    if (stance_ == Stance::Crouching) baseSpeed = 3.2f;
-    else if (stance_ == Stance::Prone) baseSpeed = 1.6f;
-    else if (sprinting_) baseSpeed = 9.4f;
-    if (aiming_) baseSpeed *= 0.65f;
+    // Sample terrain surface normal for realistic slope response & uphill drag
+    constexpr float kNormalStep = 0.60f;
+    float hC = terrain.GetHeightAt(feetPos_.x, feetPos_.z);
+    float hL = terrain.GetHeightAt(feetPos_.x - kNormalStep, feetPos_.z);
+    float hR = terrain.GetHeightAt(feetPos_.x + kNormalStep, feetPos_.z);
+    float hD = terrain.GetHeightAt(feetPos_.x, feetPos_.z - kNormalStep);
+    float hU = terrain.GetHeightAt(feetPos_.x, feetPos_.z + kNormalStep);
+    groundNormal_ = lf::character::CharacterSystem::SampleNormalFromHeights(hC, hL, hR, hD, hU, kNormalStep);
+
+    // Detect current ground surface for footstep audio & mud/water drag
+    if (terrain.IsInWater(feetPos_.x, feetPos_.z)) {
+        currentSurface_ = lf::character::TerrainSurface::Water;
+    } else if (terrain.IsRoadAt(feetPos_.x, feetPos_.z)) {
+        currentSurface_ = lf::character::TerrainSurface::Asphalt;
+    } else if (groundNormal_.y < 0.88f) {
+        currentSurface_ = lf::character::TerrainSurface::Rubble;
+    } else {
+        // Alternate gently between dirt & grass across terrain regions
+        int patch = static_cast<int>(std::floor(feetPos_.x * 0.04f)) + static_cast<int>(std::floor(feetPos_.z * 0.04f));
+        currentSurface_ = ((patch & 1) == 0) ? lf::character::TerrainSurface::Dirt : lf::character::TerrainSurface::Grass;
+    }
+
+    // Speed tier calculation (SlowWalk when aiming/holding Ctrl, Walk, Jog, Sprint)
+    float baseSpeed = 5.6f;
+    if (stance_ == Stance::Crouching) {
+        baseSpeed = 3.0f;
+        speedTier_ = lf::character::SpeedTier::Walk;
+    } else if (stance_ == Stance::Prone) {
+        baseSpeed = 1.45f;
+        speedTier_ = lf::character::SpeedTier::SlowWalk;
+    } else if (sprinting_) {
+        baseSpeed = 9.0f;
+        speedTier_ = lf::character::SpeedTier::Sprint;
+    } else if (aiming_) {
+        baseSpeed = 3.4f;
+        speedTier_ = lf::character::SpeedTier::SlowWalk;
+    } else {
+        speedTier_ = lf::character::SpeedTier::Jog;
+    }
     if (IsLimping()) baseSpeed *= 0.6f;
     if (IsTreating()) baseSpeed *= 0.5f;
+    if (currentSurface_ == lf::character::TerrainSurface::Water) baseSpeed *= 0.72f;
+    else if (currentSurface_ == lf::character::TerrainSurface::Mud) baseSpeed *= 0.78f;
 
     Vector3 flatForward = { std::sin(yaw_), 0.0f, -std::cos(yaw_) };
     Vector3 right = { std::cos(yaw_), 0.0f, std::sin(yaw_) };
 
-    feetPos_.x += (flatForward.x * moveForward + right.x * moveRight) * baseSpeed * dt;
-    feetPos_.z += (flatForward.z * moveForward + right.z * moveRight) * baseSpeed * dt;
+    Vector3 desiredVel{
+        (flatForward.x * moveForward + right.x * moveRight) * baseSpeed,
+        0.0f,
+        (flatForward.z * moveForward + right.z * moveRight) * baseSpeed
+    };
+
+    // Realistic acceleration/deceleration inertia (lower traction in water/air)
+    float accelRate = grounded_ ? (isMoving ? 10.5f : 12.5f) : 2.8f;
+    if (currentSurface_ == lf::character::TerrainSurface::Water) accelRate *= 0.72f;
+    if (stance_ == Stance::Prone) accelRate *= 0.75f;
+    float blend = std::min(1.0f, dt * accelRate);
+    velocity_.x += (desiredVel.x - velocity_.x) * blend;
+    velocity_.z += (desiredVel.z - velocity_.z) * blend;
+
+    // Slight uphill speed penalty based on slope normal
+    float horizSpd = GetHorizontalSpeed();
+    if (horizSpd > 0.1f && groundNormal_.y < 0.96f) {
+        float uphill = -(velocity_.x / horizSpd) * groundNormal_.x - (velocity_.z / horizSpd) * groundNormal_.z;
+        if (uphill > 0.08f) {
+            float slopeScale = std::clamp(1.0f - uphill * 0.45f, 0.55f, 1.0f);
+            velocity_.x *= slopeScale;
+            velocity_.z *= slopeScale;
+        }
+    }
+
+    feetPos_.x += velocity_.x * dt;
+    feetPos_.z += velocity_.z * dt;
 
     float targetEyeH = 1.75f;
     if (stance_ == Stance::Crouching) targetEyeH = 1.12f;
@@ -295,11 +393,49 @@ void Player::Update(float dt, const lf::world::Terrain& terrain, float sensitivi
 
     damageFlash_ = std::max(0.0f, damageFlash_ - dt);
 
+    // Smooth stance transition blends for skeletal interpolation
+    float targetCrouch = (stance_ == Stance::Crouching) ? 1.0f : 0.0f;
+    float targetProne  = (stance_ == Stance::Prone) ? 1.0f : 0.0f;
+    crouchBlend_ += (targetCrouch - crouchBlend_) * std::min(1.0f, dt * 8.5f);
+    proneBlend_  += (targetProne  - proneBlend_)  * std::min(1.0f, dt * 6.5f);
+
+    if (interactTimer_ > 0.0f) interactTimer_ = std::max(0.0f, interactTimer_ - dt);
+    if (vehicleAnimTimer_ > 0.0f) vehicleAnimTimer_ = std::max(0.0f, vehicleAnimTimer_ - dt);
+
+    float horizSpeedNow = GetHorizontalSpeed();
     float bobOffsetY = 0.0f;
-    if (grounded_ && isMoving && !IsDead()) {
-        bobTimer_ += dt * (sprinting_ ? 13.0f : 8.5f);
-        bobOffsetY = std::sin(bobTimer_) * (sprinting_ ? 0.065f : 0.032f);
+    if (grounded_ && horizSpeedNow > 0.25f && !IsDead()) {
+        float cadence = (stance_ == Stance::Prone) ? 3.8f :
+                        (stance_ == Stance::Crouching ? 6.2f :
+                        (sprinting_ ? 12.2f : 8.4f));
+        walkPhase_ += dt * cadence * std::clamp(horizSpeedNow / std::max(1.2f, baseSpeed), 0.45f, 1.35f);
+        bobTimer_ = walkPhase_;
+        bobOffsetY = std::sin(walkPhase_ * 2.0f) * (sprinting_ ? 0.058f : (stance_ == Stance::Prone ? 0.015f : 0.028f));
+
+        // Emit surface footstep events on every half-cycle crossing
+        float halfCycle = std::floor(walkPhase_ / 3.14159265f);
+        if (halfCycle != lastStepHalfCycle_) {
+            lastStepHalfCycle_ = halfCycle;
+            footstepPending_ = true;
+            footstepIntensity_ = sprinting_ ? 1.15f : (stance_ == Stance::Crouching ? 0.55f : (stance_ == Stance::Prone ? 0.35f : 0.85f));
+        }
+    } else if (!IsDead()) {
+        walkPhase_ += dt * 1.4f; // subtle idle breathing phase
+        lastStepHalfCycle_ = std::floor(walkPhase_ / 3.14159265f);
     }
+
+    // Update high-level skeletal animation state
+    if (IsDead()) animState_ = lf::character::AnimState::Dead;
+    else if (vehicleAnimTimer_ > 0.0f) animState_ = vehicleEntering_ ? lf::character::AnimState::VehicleEnter : lf::character::AnimState::VehicleExit;
+    else if (IsTreating()) animState_ = lf::character::AnimState::Treating;
+    else if (interactTimer_ > 0.0f) animState_ = lf::character::AnimState::Interact;
+    else if (!grounded_) animState_ = lf::character::AnimState::Airborne;
+    else if (stance_ == Stance::Prone) animState_ = (horizSpeedNow > 0.25f) ? lf::character::AnimState::ProneCrawl : lf::character::AnimState::ProneIdle;
+    else if (stance_ == Stance::Crouching) animState_ = (horizSpeedNow > 0.25f) ? lf::character::AnimState::CrouchWalk : lf::character::AnimState::CrouchIdle;
+    else if (sprinting_ && horizSpeedNow > 1.5f) animState_ = lf::character::AnimState::Sprint;
+    else if (horizSpeedNow > 4.2f) animState_ = lf::character::AnimState::Jog;
+    else if (horizSpeedNow > 0.25f) animState_ = lf::character::AnimState::Walk;
+    else animState_ = lf::character::AnimState::Idle;
 
     float targetFov = aiming_ ? 42.0f : (sprinting_ ? 76.0f : 70.0f);
     currentFov_ += (targetFov - currentFov_) * std::min(1.0f, dt * 12.0f);

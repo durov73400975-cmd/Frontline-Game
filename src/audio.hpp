@@ -22,6 +22,8 @@ public:
     void PlayDroneHum(float throttle);
     void PlayBeaconPing();
     void PlayAmbient(float intensity);
+    // Surface-specific footsteps: 0=Asphalt, 1=Dirt, 2=Grass, 3=Mud, 4=Water, 5=Rubble
+    void PlayFootstep(int surfaceType, float intensity = 1.0f, float pitchScale = 1.0f);
 
 private:
     Sound MakeNoiseBurst(float durationSec, float cutoffAlpha, float gain, float decayPow);
@@ -41,6 +43,7 @@ private:
     Sound droneHumSound_{};
     Sound beaconSound_{};
     Sound ambientSound_{};
+    Sound footstepSounds_[6]{};
     float ambientTimer_ = 0.0f;
     float engineTimer_ = 0.0f;
     float droneHumTimer_ = 0.0f;

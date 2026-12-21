@@ -1,0 +1,28 @@
+{
+  "skeleton": "lf_humanoid_21_bone",
+  "bones": [
+    "Root", "Pelvis", "SpineLower", "SpineUpper", "Chest", "Neck", "Head",
+    "ClavicleL", "UpperArmL", "ForearmL", "HandL",
+    "ClavicleR", "UpperArmR", "ForearmR", "HandR",
+    "ThighL", "ShinL", "FootL",
+    "ThighR", "ShinR", "FootR"
+  ],
+  "states": [
+    { "id": 0,  "name": "Idle",         "speed_mps": 0.0, "blend_sec": 0.20, "loop": true },
+    { "id": 1,  "name": "Walk",         "speed_mps": 3.4, "blend_sec": 0.16, "loop": true },
+    { "id": 2,  "name": "Jog",          "speed_mps": 5.6, "blend_sec": 0.15, "loop": true },
+    { "id": 3,  "name": "Sprint",       "speed_mps": 8.9, "blend_sec": 0.14, "loop": true },
+    { "id": 4,  "name": "CrouchIdle",   "speed_mps": 0.0, "blend_sec": 0.22, "loop": true },
+    { "id": 5,  "name": "CrouchWalk",   "speed_mps": 2.9, "blend_sec": 0.18, "loop": true },
+    { "id": 6,  "name": "ProneIdle",    "speed_mps": 0.0, "blend_sec": 0.30, "loop": true },
+    { "id": 7,  "name": "ProneCrawl",   "speed_mps": 1.4, "blend_sec": 0.25, "loop": true },
+    { "id": 8,  "name": "Airborne",     "speed_mps": 0.0, "blend_sec": 0.10, "loop": false },
+    { "id": 9,  "name": "Reload",       "speed_mps": 0.0, "blend_sec": 0.12, "loop": false },
+    { "id": 10, "name": "Interact",     "speed_mps": 0.0, "blend_sec": 0.15, "loop": false },
+    { "id": 11, "name": "VehicleEnter", "speed_mps": 0.0, "blend_sec": 0.20, "loop": false },
+    { "id": 12, "name": "VehicleExit",  "speed_mps": 0.0, "blend_sec": 0.20, "loop": false },
+    { "id": 13, "name": "Seated",       "speed_mps": 0.0, "blend_sec": 0.20, "loop": true },
+    { "id": 14, "name": "Treating",     "speed_mps": 0.0, "blend_sec": 0.18, "loop": true },
+    { "id": 15, "name": "Dead",         "speed_mps": 0.0, "blend_sec": 0.10, "loop": false }
+  ]
+}

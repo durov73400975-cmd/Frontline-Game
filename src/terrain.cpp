@@ -1,5 +1,6 @@
 #include "overlap.hpp"
 #include "terrain.hpp"
+#include "regions.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -30,28 +31,28 @@ float DistToSegment(float px, float pz, float x1, float z1, float x2, float z2) 
 const std::vector<MapInfo>& Terrain::GetAvailableMaps() {
     static const std::vector<MapInfo> kMaps = {
         {
-            "bakhmut",
-            "BAKHMUT",
-            "Donetsk Oblast",
-            "4.4 x 4.4 km",
-            "Bakhmutka River, 3 Bridges, Champagne Factory, West High-Rises",
-            590000, 430000, 980000
+            "berdyansk",
+            "БЕРДЯНСЬК",
+            "Запорізька обл. · Азовське море",
+            "36 x 36 km (1:4)",
+            "Приморськ, Андріївка, Осипенко, Нововасилівка, Чернігівка, Берестове, Мангуш",
+            640000, 480000, 1200000
         },
         {
-            "mariupol",
-            "MARIUPOL",
-            "Azov Coast, Donetsk Oblast",
-            "4.4 x 4.4 km",
-            "Azovstal Steel Plant, Drama Theater Square, Azov Sea Port & Cranes",
-            590000, 430000, 980000
+            "kharkiv",
+            "ХАРКІВ",
+            "Харківська обл. · Слобожанщина",
+            "36 x 36 km (1:4)",
+            "Дергачі, Люботин, Мерефа, Чугуїв, Печеніги, Старий Салтів, Безлюдівка",
+            680000, 520000, 1300000
         },
         {
-            "avdiivka",
-            "AVDIIVKA",
-            "Donetsk Oblast",
-            "4.4 x 4.4 km",
-            "AKHZ Coke Plant, 9th Quarter Towers, Rail Overpass & Trenches",
-            590000, 430000, 980000
+            "donetsk",
+            "ДОНЕЦЬК",
+            "Донецька обл. · Промисловий регіон",
+            "36 x 36 km (1:4)",
+            "Макіївка, Горлівка, Єнакієве, Харцизьк, Ясинувата, Моспине, Амвросіївка",
+            660000, 500000, 1250000
         }
     };
     return kMaps;
@@ -78,8 +79,8 @@ Terrain::~Terrain() {
 }
 
 void Terrain::SetMap(const std::string& mapId) {
-    bool valid = (mapId == "bakhmut" || mapId == "mariupol" || mapId == "avdiivka");
-    mapId_ = valid ? mapId : "bakhmut";
+    bool valid = (mapId == "bakhmut" || mapId == "mariupol" || mapId == "avdiivka" || lf::world::regions::IsRegionalMap(mapId));
+    mapId_ = valid ? mapId : "berdyansk";
     debris_.clear();
     GenerateLayout();
     if (hasGraphics_) {
@@ -99,24 +100,28 @@ void Terrain::NextMap() {
 }
 
 Color Terrain::GetSkyColor() const {
+    if (lf::world::regions::IsRegionalMap(mapId_)) return lf::world::regions::GetRegionSkyColor(mapId_);
     if (mapId_ == "mariupol") return Color{118, 146, 174, 255};
     if (mapId_ == "avdiivka") return Color{138, 134, 128, 255};
     return Color{128, 138, 146, 255}; // bakhmut overcast atmospheric
 }
 
 Color Terrain::GetFogColor() const {
+    if (lf::world::regions::IsRegionalMap(mapId_)) return lf::world::regions::GetRegionFogColor(mapId_);
     if (mapId_ == "mariupol") return Color{142, 162, 178, 255};
     if (mapId_ == "avdiivka") return Color{150, 142, 132, 255};
     return Color{138, 142, 144, 255};
 }
 
 Color Terrain::GetSunColor() const {
+    if (lf::world::regions::IsRegionalMap(mapId_)) return lf::world::regions::GetRegionSunColor(mapId_);
     if (mapId_ == "mariupol") return Color{255, 240, 200, 255};
     if (mapId_ == "avdiivka") return Color{255, 224, 178, 255};
     return Color{245, 232, 202, 255};
 }
 
 float Terrain::GetHeightAt(float x, float z) const {
+    if (lf::world::regions::IsRegionalMap(mapId_)) return lf::world::regions::GetRegionHeightOffset(mapId_, x, z);
     // Gentle real-world steppe undulation
     float h = std::sin(x * 0.008f) * std::cos(z * 0.007f) * 1.4f
             + std::sin(x * 0.022f + 1.2f) * std::sin(z * 0.019f - 0.5f) * 0.45f;
@@ -155,6 +160,7 @@ float Terrain::GetHeightAt(float x, float z) const {
 }
 
 bool Terrain::IsRoadAt(float x, float z) const {
+    if (lf::world::regions::IsRegionalMap(mapId_)) return lf::world::regions::IsRoadOnRegion(mapId_, x, z);
     if (mapId_ == "bakhmut") {
         // Expanded real-street grid (4.4x4.4km map): Myru, Yuvileina, Nezalezhnosti, Korsunskoho, Horbatova, Chaikovskoho, Oborony, Sadova
         if (std::fabs(x + 15.0f) < 6.5f && std::fabs(z) < 1100.0f) return true;   // Myru / center axis
@@ -192,6 +198,7 @@ bool Terrain::IsRoadAt(float x, float z) const {
 }
 
 bool Terrain::IsInWater(float x, float z) const {
+    if (lf::world::regions::IsRegionalMap(mapId_)) return lf::world::regions::IsWaterOnRegion(mapId_, x, z);
     if (mapId_ == "mariupol" && z > 218.0f) return true;
     if (mapId_ == "bakhmut") {
         float riverX = 48.0f + std::sin(z * 0.008f) * 14.0f;
@@ -284,7 +291,17 @@ void Terrain::GenerateLayout() {
     dustClouds_.clear();
     bfStats_ = {};
 
-    if (mapId_ == "bakhmut") BuildBakhmut();
+    if (lf::world::regions::IsRegionalMap(mapId_)) {
+        lf::world::regions::RegionCallbacks cb;
+        cb.getHeight = [this](float x, float z) { return GetHeightAt(x, z); };
+        cb.addBuilding = [this](float cx, float cz, float w, float d, int floors, bool damaged,
+                                Color wallCol, Color trimCol, Color roofCol, int& g, int seed, bool photoRef) {
+            AddBuilding(cx, cz, w, d, floors, damaged, wallCol, trimCol, roofCol, g, seed, photoRef);
+        };
+        cb.addWreckedCar = [this](float x, float z, bool alongX) { AddWreckedCar(x, z, alongX); };
+        lf::world::regions::BuildRegion(mapId_, boxes_, lakes_, rivers_, landmarks_, cb);
+    }
+    else if (mapId_ == "bakhmut") BuildBakhmut();
     else if (mapId_ == "mariupol") BuildMariupol();
     else BuildAvdiivka();
 
@@ -2551,6 +2568,7 @@ void Terrain::BuildAvdiivka() {
 }
 
 Color Terrain::GetOuterGroundColor() const {
+    if (lf::world::regions::IsRegionalMap(mapId_)) return lf::world::regions::GetRegionGroundColor(mapId_);
     if (mapId_ == "mariupol") return Color{88, 96, 74, 255};
     if (mapId_ == "avdiivka") return Color{82, 80, 68, 255};
     return Color{86, 94, 68, 255};

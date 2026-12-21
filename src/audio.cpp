@@ -84,6 +84,14 @@ void AudioSystem::Init(float masterVolume) {
     droneHumSound_ = MakeTone(0.16f, 215.0f, 0.16f, 0.5f);
     beaconSound_ = MakeTone(0.12f, 1180.0f, 0.35f, 1.4f);
     ambientSound_ = MakeNoiseBurst(1.10f, 0.05f, 0.14f, 0.2f);
+
+    // Surface-specific procedural footsteps (0=Asphalt, 1=Dirt, 2=Grass, 3=Mud, 4=Water, 5=Rubble)
+    footstepSounds_[0] = MakeNoiseBurst(0.065f, 0.62f, 0.42f, 3.2f); // Asphalt: crisp hard tap
+    footstepSounds_[1] = MakeNoiseBurst(0.090f, 0.34f, 0.38f, 2.4f); // Dirt: earthy thud
+    footstepSounds_[2] = MakeNoiseBurst(0.105f, 0.44f, 0.28f, 2.1f); // Grass: soft brush
+    footstepSounds_[3] = MakeNoiseBurst(0.130f, 0.20f, 0.44f, 1.8f); // Mud: heavy squelch
+    footstepSounds_[4] = MakeNoiseBurst(0.145f, 0.56f, 0.40f, 1.6f); // Water: splash
+    footstepSounds_[5] = MakeNoiseBurst(0.095f, 0.52f, 0.46f, 2.6f); // Rubble: gravel crunch
 }
 
 void AudioSystem::Shutdown() {
@@ -99,6 +107,7 @@ void AudioSystem::Shutdown() {
     UnloadSound(droneHumSound_);
     UnloadSound(beaconSound_);
     UnloadSound(ambientSound_);
+    for (int i = 0; i < 6; ++i) UnloadSound(footstepSounds_[i]);
     CloseAudioDevice();
     ready_ = false;
 }
@@ -205,6 +214,16 @@ void AudioSystem::PlayAmbient(float intensity) {
         SetSoundVolume(ambientSound_, std::clamp(0.10f + intensity * 0.14f, 0.0f, 0.28f));
         PlaySound(ambientSound_);
     }
+}
+
+
+void AudioSystem::PlayFootstep(int surfaceType, float intensity, float pitchScale) {
+    if (!ready_) return;
+    int idx = std::clamp(surfaceType, 0, 5);
+    float jitter = 0.90f + (static_cast<float>(GetRandomValue(0, 20)) * 0.01f);
+    SetSoundPitch(footstepSounds_[idx], std::clamp(pitchScale * jitter, 0.55f, 1.65f));
+    SetSoundVolume(footstepSounds_[idx], std::clamp(0.45f * intensity, 0.05f, 0.90f));
+    PlaySound(footstepSounds_[idx]);
 }
 
 } // namespace lf::core

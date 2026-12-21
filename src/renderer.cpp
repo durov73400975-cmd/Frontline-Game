@@ -1,8 +1,15 @@
 #include "touch.hpp"
 #include "renderer.hpp"
 #include "streets.hpp"
+#include "world_assets.hpp"
+#include "world_streaming.hpp"
+#include "civilian_traffic.hpp"
+#include "async_streaming.hpp"
+#include "regions.hpp"
+#include "regions_detail.hpp"
 
 #include <algorithm>
+#include <unordered_map>
 #include <cmath>
 
 #include "raymath.h"
@@ -15,6 +22,39 @@ namespace {
 static float sLeanAmt = 0.0f;      // -1 = lean left, +1 = lean right
 static float sInspectTimer = 0.0f; // > 0 during weapon inspect animation [F8]
 static float sSprintBlend = 0.0f;  // 0..1 smooth sprint cant blend
+
+static lf::world::WorldAssetManager sWorldAssets;
+static lf::world::WorldStreamer sWorldStreamer(64.0f);
+static lf::world::CivilianTrafficSystem sTraffic;
+static lf::world::AsyncChunkLoader sAsyncLoader;
+static std::unordered_map<uint64_t, lf::world::LoadedChunkData> sStreamedSectors;
+static inline uint64_t PackSectorKey(int cx, int cz) {
+    return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+}
+static std::vector<lf::world::WorldModelInstance> sRegionModels;
+static std::string sLoadedRegionId;
+
+void EnsureRegionModelsAndChunks(const lf::world::Terrain& terrain) {
+    if (!sWorldAssets.IsLoaded()) {
+        sWorldAssets.LoadAll();
+    }
+    const std::string& id = terrain.GetMapId();
+    if (sLoadedRegionId != id) {
+        sLoadedRegionId = id;
+        sRegionModels.clear();
+        sStreamedSectors.clear();
+        sAsyncLoader.ClearRequested();
+        if (lf::world::regions::IsRegionalMap(id)) {
+            lf::world::regions::PopulateRegionWorldModels(
+                id, terrain.GetLandmarks(), sRegionModels,
+                [&](float x, float z) { return terrain.GetHeightAt(x, z); }
+            );
+        }
+        sWorldStreamer.Rebuild(terrain.GetBoxes(), sRegionModels);
+        sTraffic.BuildForRegion(id, [&](float x, float z) { return terrain.GetHeightAt(x, z); });
+        if (!sAsyncLoader.IsRunning()) sAsyncLoader.Start("assets/world_chunks");
+    }
+}
 
 Color ScaleLight(Color c, float k) {
     return Color{
@@ -515,8 +555,11 @@ void DrawDetailedDrone(const lf::gameplay::DroneState& d, float lightMul) {
     }
 }
 
-void DrawDetailedWeaponViewModel(const lf::gameplay::Player& player,
+void DrawDetailedWeaponViewModel(const lf::character::CharacterSystem& chars,
+                                 const lf::gameplay::Player& player,
                                  const lf::gameplay::WeaponSystem& weapons,
+                                 int faction,
+                                 int gearPreset,
                                  float lightMul,
                                  float elapsed) {
     const auto& def = *weapons.GetCurrentSlot().def;
@@ -569,18 +612,29 @@ void DrawDetailedWeaponViewModel(const lf::gameplay::Player& player,
     Color metalSheen = ScaleLight(Color{84, 88, 94, 255}, lightMul);
     Color peqCol = ScaleLight(Color{62, 58, 48, 255}, lightMul);
 
-    // Tactical gloved hands + forearm sleeves + wristwatch on left wrist
-    Vector3 leftHand = Vector3Add(gunCenter, Vector3Add(Vector3Scale(fwd, 0.21f), Vector3Scale(up, -0.038f)));
-    Vector3 rightHand = Vector3Add(gunCenter, Vector3Add(Vector3Scale(fwd, -0.11f), Vector3Scale(up, -0.068f)));
-    Vector3 leftElbow = Vector3Add(leftHand, Vector3Add(Vector3Scale(fwd, -0.26f), Vector3Add(Vector3Scale(right, -0.18f), Vector3Scale(up, -0.14f))));
-    Vector3 rightElbow = Vector3Add(rightHand, Vector3Add(Vector3Scale(fwd, -0.22f), Vector3Add(Vector3Scale(right, 0.16f), Vector3Scale(up, -0.14f))));
-    DrawCylinderEx(leftElbow, leftHand, 0.052f, 0.042f, 8, sleeveCol);
-    DrawCylinderEx(rightElbow, rightHand, 0.050f, 0.040f, 8, sleeveCol);
-    DrawSphere(leftHand, 0.044f, glove);
-    DrawSphere(rightHand, 0.042f, glove);
-    // Tactical wristwatch on left wrist
-    Vector3 watchPos = Vector3Add(leftHand, Vector3Add(Vector3Scale(fwd, -0.055f), Vector3Scale(up, 0.025f)));
-    DrawCylinderEx(Vector3Add(watchPos, Vector3Scale(right, -0.02f)), Vector3Add(watchPos, Vector3Scale(right, 0.02f)), 0.022f, 0.022f, 8, Color{24, 26, 28, 255});
+    // Detailed 1P articulated gloved hands, forearm sleeves, stitching cuffs & illuminated wristwatch
+    lf::character::FirstPersonHandsDesc handsDesc{};
+    handsDesc.eyePos = gunBaseEye;
+    handsDesc.aimDir = fwd;
+    handsDesc.gunCenter = gunCenter;
+    handsDesc.leanAmount = sLeanAmt;
+    handsDesc.walkPhase = player.GetWalkPhase();
+    handsDesc.sprintBlend = sSprintBlend;
+    handsDesc.reloadProgress = relProg;
+    handsDesc.interactProgress = player.GetInteractProgress();
+    handsDesc.inspectWeight = inspectW;
+    handsDesc.recoilKick = weapons.GetRecoilKick();
+    handsDesc.lightMul = lightMul;
+    handsDesc.faction = faction;
+    handsDesc.gearPreset = gearPreset;
+    handsDesc.weaponCategory = static_cast<int>(def.category);
+    handsDesc.aiming = player.IsAiming();
+    handsDesc.reloading = weapons.IsReloading();
+    handsDesc.interacting = player.IsInteracting();
+    handsDesc.treating = player.IsTreating();
+    chars.DrawFirstPersonArms(handsDesc);
+    (void)glove;
+    (void)sleeveCol;
 
     // Buttstock with rubber recoil pad & angled pistol grip
     if (def.category != lf::gameplay::WeaponCategory::Pistol) {
@@ -681,7 +735,11 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
                          const lf::gameplay::BotSystem& bots,
                          const lf::gameplay::VehicleSystem& vehicles,
                          const lf::core::GameConfig& cfg,
-                         float elapsed) {
+                         float elapsed,
+                         int playerGearPreset,
+                         const lf::net::NetworkClient* net) {
+    if (!characters_.IsInitialized()) characters_.Init();
+    characters_.ResetFrameStats();
     Camera3D cam = vehicles.GetActiveCamera(player);
     if (!vehicles.IsInDrone() && !vehicles.IsInVehicle() && !player.IsAiming()) {
         cam.fovy = cfg.fov;
@@ -860,7 +918,101 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
         }
     }
 
+    // Streamed chunk-based GLB world models (civilian vehicles, trains, streetlamps, trees, schools, hospitals)
+    EnsureRegionModelsAndChunks(terrain);
+    const bool isNightOrDusk = (env.GetTimeOfDay() == lf::world::TimeOfDay::Night ||
+                                env.GetTimeOfDay() == lf::world::TimeOfDay::Dusk);
+    sWorldStreamer.Update(cam.position, maxDist);
+    sWorldStreamer.ResetStats();
+    // Update PBR shader uniforms (sun, sky ambient, fog, rain wetness)
+    sWorldAssets.UpdatePbrUniforms(
+        env.GetSunDirection(), env.GetSunColor(),
+        env.GetSkyColor(terrain.GetSkyColor()),
+        cam.position, env.GetFogColor(terrain.GetFogColor()),
+        0.0022f * env.GetFogDensityMultiplier(), env.GetWetness()
+    );
+    // Stream 1500x1500 m binary disk sectors around player (3x3 active ring) + evict far sectors
+    const int pSecX = static_cast<int>(std::floor(cam.position.x / 1500.0f));
+    const int pSecZ = static_cast<int>(std::floor(cam.position.z / 1500.0f));
+    for (int dz = -1; dz <= 1; ++dz) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            int sx = pSecX + dx;
+            int sz = pSecZ + dz;
+            if (sx >= -12 && sx <= 11 && sz >= -12 && sz <= 11) {
+                uint64_t key = PackSectorKey(sx, sz);
+                if (sStreamedSectors.find(key) == sStreamedSectors.end()) {
+                    sAsyncLoader.RequestChunk(terrain.GetMapId(), sx, sz);
+                }
+            }
+        }
+    }
+    for (auto& chunkData : sAsyncLoader.ConsumeReadyChunks()) {
+        if (chunkData.mapId == terrain.GetMapId() && chunkData.loadedFromDisk) {
+            sStreamedSectors[PackSectorKey(chunkData.cx, chunkData.cz)] = std::move(chunkData);
+        }
+    }
+    for (auto it = sStreamedSectors.begin(); it != sStreamedSectors.end(); ) {
+        if (std::abs(it->second.cx - pSecX) > 2 || std::abs(it->second.cz - pSecZ) > 2) {
+            sAsyncLoader.ForgetChunk(terrain.GetMapId(), it->second.cx, it->second.cz);
+            it = sStreamedSectors.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (const auto& [k, sec] : sStreamedSectors) {
+        (void)k;
+        for (const auto& p : sec.props) {
+            float pdx = p.x - cam.position.x;
+            float pdz = p.z - cam.position.z;
+            if (pdx * pdx + pdz * pdz > maxDistSq) continue;
+            lf::world::WorldModelInstance inst{};
+            inst.type = static_cast<lf::world::WorldModelType>(p.modelType);
+            inst.pos = {p.x, terrain.GetHeightAt(p.x, p.z), p.z};
+            inst.yawDeg = p.yawDeg;
+            inst.scale = 1.0f;
+            inst.tint = WHITE;
+            inst.nightGlow = (inst.type == lf::world::WorldModelType::StreetLamp ||
+                              inst.type == lf::world::WorldModelType::Shop ||
+                              inst.type == lf::world::WorldModelType::Hospital);
+            sWorldAssets.DrawInstance(inst, lightMul, isNightOrDusk);
+        }
+    }
+    // Update & render moving civilian vehicles + multi-car trains
+    sTraffic.Update(GetFrameTime(), [&](float x, float z) { return terrain.GetHeightAt(x, z); });
+    sTraffic.Render(sWorldAssets, lightMul, isNightOrDusk, cam.position, maxDist);
+    if (isNightOrDusk && env.GetWeather() != lf::world::WeatherType::Rain &&
+        env.GetWeather() != lf::world::WeatherType::Fog) {
+        // Subtle night starfield dome above player
+        for (int si = 0; si < 32; ++si) {
+            float ang = static_cast<float>(si) * 2.39996f;
+            float elev = 0.25f + static_cast<float>(si % 7) * 0.09f;
+            float rad = 320.0f;
+            Vector3 sp = {
+                cam.position.x + std::cos(ang) * std::cos(elev) * rad,
+                cam.position.y + std::sin(elev) * rad,
+                cam.position.z + std::sin(ang) * std::cos(elev) * rad
+            };
+            DrawSphere(sp, 0.75f, Color{230, 236, 255, 190});
+        }
+    }
+    if (!sRegionModels.empty()) {
+        for (const auto& chunk : sWorldStreamer.GetChunks()) {
+            if (!chunk.active) continue;
+            for (size_t mi : chunk.modelIndices) {
+                const auto& inst = sRegionModels[mi];
+                if (inst.lodTier > 0 && chunk.lodTier > inst.lodTier) continue;
+                float mdx = inst.pos.x - cam.position.x;
+                float mdz = inst.pos.z - cam.position.z;
+                if (mdx * mdx + mdz * mdz > maxDistSq) continue;
+                sWorldAssets.DrawInstance(inst, lightMul, isNightOrDusk);
+                sWorldStreamer.RecordVisibleModel();
+            }
+        }
+    }
+
     // World objects with Dynamic LOD, wind sway on foliage & fog blending
+    const bool useWorldPbr = sWorldAssets.HasPbrShader();
+    if (useWorldPbr) BeginShaderMode(sWorldAssets.GetPbrShader());
     int rendered = 0, culled = 0;
     Vector3 camPos = cam.position;
     for (const auto& box : terrain.GetBoxes()) {
@@ -971,6 +1123,7 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
             DrawCubeWires(drawPos, box.size.x + 0.02f, box.size.y + 0.02f, box.size.z + 0.02f, Color{34, 34, 32, 75});
         }
     }
+    if (useWorldPbr) EndShaderMode();
     // Трава, камінці та уламки навколо гравця (лише картинка, без колізій)
     const float cell = 3.0f, reach = 45.0f * quality * std::clamp(cfg.foliageDensity, 0.25f, 1.2f);
     const int cx = static_cast<int>(std::floor(camPos.x / cell)), cz = static_cast<int>(std::floor(camPos.z / cell));
@@ -1059,8 +1212,16 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
                 DrawCube({t.pos.x, t.pos.y + 0.15f, t.pos.z - 0.6f}, 0.55f, 0.22f, 1.4f, Color{95, 85, 72, 200});
                 continue;
             }
-            DrawDetailedSoldier(t.pos, 0.0f, (t.hitFlash > 0.0f) ? YELLOW : Color{168, 72, 62, 255},
-                                Color{68, 62, 54, 255}, Color{96, 48, 42, 255}, 0.0f, false, false);
+            lf::character::CharacterRenderDesc dDesc{};
+            dDesc.pos = t.pos;
+            dDesc.yaw = 0.0f;
+            dDesc.aimYaw = 0.0f;
+            dDesc.hitFlash = t.hitFlash;
+            dDesc.faction = 2;
+            dDesc.gearPreset = 0;
+            dDesc.isAlly = false;
+            dDesc.holdingWeapon = false;
+            characters_.DrawCharacter3P(dDesc, camPos, lightMul, cfg.graphicsPreset, elapsed);
         }
     }
 
@@ -1078,7 +1239,35 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
         Color uni = (b.hitFlash > 0.0f) ? flash : ScaleLight(fUni, lightMul);
         Color vest = ScaleLight(fVest, lightMul);
         Color helm = ScaleLight(fHelm, lightMul);
-        DrawDetailedSoldier(b.pos, b.yaw, uni, vest, helm, b.walkPhase, true, isAlly, botIdx);
+        (void)uni; (void)vest; (void)helm; (void)flash;
+        lf::character::CharacterRenderDesc bDesc{};
+        bDesc.pos = b.pos;
+        float bHStep = 0.55f;
+        float bhC = terrain.GetHeightAt(b.pos.x, b.pos.z);
+        bDesc.groundNormal = lf::character::CharacterSystem::SampleNormalFromHeights(
+            bhC,
+            terrain.GetHeightAt(b.pos.x - bHStep, b.pos.z),
+            terrain.GetHeightAt(b.pos.x + bHStep, b.pos.z),
+            terrain.GetHeightAt(b.pos.x, b.pos.z - bHStep),
+            terrain.GetHeightAt(b.pos.x, b.pos.z + bHStep),
+            bHStep);
+        bDesc.yaw = b.yaw;
+        bDesc.aimYaw = b.targetYaw;
+        bDesc.walkPhase = b.walkPhase;
+        bDesc.speed = std::sqrt(b.vel.x * b.vel.x + b.vel.z * b.vel.z);
+        bDesc.hitFlash = b.hitFlash;
+        bDesc.hpNorm = std::clamp(b.hp / 100.0f, 0.0f, 1.0f);
+        bDesc.faction = f;
+        bDesc.gearPreset = b.gearPreset;
+        bDesc.variant = botIdx;
+        bDesc.entityKey = 1000 + b.id;
+        bDesc.deltaTime = dt;
+        bDesc.weaponCategory = b.weaponCategory;
+        bDesc.animState = static_cast<lf::character::AnimState>(b.animState);
+        bDesc.isAlly = isAlly;
+        bDesc.holdingWeapon = true;
+        bDesc.aiming = (b.state == lf::gameplay::BotState::Engage);
+        characters_.DrawCharacter3P(bDesc, camPos, lightMul, cfg.graphicsPreset, elapsed);
         float bDist = Vector3Distance(b.pos, camPos);
         if (isAlly && bDist < 110.0f) {
             float bobC = std::sin(elapsed * 3.0f + botIdx) * 0.06f;
@@ -1170,16 +1359,76 @@ void Renderer::DrawWorld(const lf::world::Terrain& terrain,
     // Player / 1P detailed gloved weapon viewmodel
     if (!vehicles.IsInDrone() && !vehicles.IsInVehicle()) {
         if (player.IsThirdPerson()) {
-            DrawDetailedSoldier(player.GetPosition(), player.GetYaw(),
-                                ScaleLight(Color{66, 118, 86, 255}, lightMul),
-                                ScaleLight(Color{52, 62, 48, 255}, lightMul),
-                                ScaleLight(Color{58, 74, 52, 255}, lightMul),
-                                elapsed * 5.0f, true, true);
+            lf::character::CharacterRenderDesc pDesc{};
+            pDesc.pos = player.GetPosition();
+            pDesc.groundNormal = player.GetGroundNormal();
+            pDesc.yaw = player.GetYaw();
+            pDesc.aimYaw = player.GetYaw();
+            pDesc.aimPitch = player.GetPitch();
+            pDesc.walkPhase = player.GetWalkPhase();
+            pDesc.speed = player.GetHorizontalSpeed();
+            pDesc.leanAmount = sLeanAmt;
+            pDesc.reloadProgress = weapons.GetReloadProgress();
+            pDesc.actionProgress = player.GetInteractProgress();
+            pDesc.crouchBlend = player.GetCrouchBlend();
+            pDesc.proneBlend = player.GetProneBlend();
+            pDesc.hitFlash = (player.GetDamageFlash() > 0.2f) ? 0.1f : 0.0f;
+            pDesc.hpNorm = std::clamp(player.GetHealth() / std::max(1.0f, player.GetMaxHealth()), 0.0f, 1.0f);
+            pDesc.faction = cfg.faction;
+            pDesc.gearPreset = playerGearPreset;
+            pDesc.variant = 0;
+            pDesc.entityKey = 1;
+            pDesc.deltaTime = dt;
+            pDesc.weaponCategory = static_cast<int>(weapons.GetCurrentSlot().def->category);
+            pDesc.animState = player.GetAnimState();
+            pDesc.isAlly = true;
+            pDesc.holdingWeapon = true;
+            pDesc.aiming = player.IsAiming();
+            pDesc.sprinting = player.IsSprinting();
+            pDesc.reloading = weapons.IsReloading();
+            pDesc.interacting = player.IsInteracting();
+            pDesc.dead = player.IsDead();
+            characters_.DrawCharacter3P(pDesc, camPos, lightMul, cfg.graphicsPreset, elapsed);
         } else {
-            DrawDetailedWeaponViewModel(player, weapons, lightMul, elapsed);
+            DrawDetailedWeaponViewModel(characters_, player, weapons, cfg.faction, playerGearPreset, lightMul, elapsed);
         }
     }
 
+
+
+    // Remote networked players with synced gear loadouts & interpolated skeletal animations
+    if (net != nullptr && net->GetStatus().mode != lf::net::NetMode::Offline) {
+        double renderT = net->GetSimTime();
+        for (uint32_t rid : net->GetRemotePlayerIds()) {
+            if (rid == 0) continue; // skip local loopback echo
+            lf::net::PlayerStatePacket rState{};
+            if (!net->SampleInterpolatedPlayer(rid, renderT, rState)) continue;
+            lf::character::CharacterRenderDesc rDesc{};
+            rDesc.pos = {rState.x, rState.y, rState.z};
+            rDesc.yaw = rState.yaw;
+            rDesc.aimYaw = rState.yaw;
+            rDesc.aimPitch = rState.pitch;
+            rDesc.walkPhase = lf::character::CharacterSystem::UnpackAnimPhase(rState.animPhase);
+            rDesc.speed = std::sqrt(rState.vx * rState.vx + rState.vz * rState.vz);
+            rDesc.hpNorm = std::clamp(rState.hp / 100.0f, 0.0f, 1.0f);
+            rDesc.faction = (rState.team == 0) ? (cfg.faction % 3) : ((cfg.faction % 3 == 2) ? 0 : 2);
+            rDesc.gearPreset = rState.gearPreset;
+            rDesc.variant = static_cast<int>(rid);
+            rDesc.entityKey = 10000 + static_cast<int>(rid);
+            rDesc.deltaTime = dt;
+            rDesc.weaponCategory = rState.weaponCat;
+            rDesc.animState = static_cast<lf::character::AnimState>(rState.animState);
+            rDesc.isAlly = (rState.team == 0);
+            rDesc.holdingWeapon = true;
+            rDesc.aiming = (rState.flags & 0x01) != 0;
+            rDesc.sprinting = (rState.flags & 0x02) != 0;
+            rDesc.reloading = (rState.flags & 0x04) != 0;
+            rDesc.interacting = (rState.flags & 0x08) != 0;
+            rDesc.inVehicle = (rState.flags & 0x10) != 0;
+            rDesc.dead = (rState.flags & 0x20) != 0;
+            characters_.DrawCharacter3P(rDesc, camPos, lightMul, cfg.graphicsPreset, elapsed);
+        }
+    }
 
     // Living world: flock of birds circling overhead
     if (env.GetTimeOfDay() != lf::world::TimeOfDay::Night && cfg.graphicsPreset >= 1) {

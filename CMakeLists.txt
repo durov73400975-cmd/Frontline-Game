@@ -39,6 +39,8 @@ FetchContent_MakeAvailable(json)
 set(GAME_SOURCES
     src/audio.cpp
     src/bots.cpp
+    src/character.cpp
+    src/character_gltf.cpp
     src/config.cpp
     src/environment.cpp
     src/hud.cpp
@@ -50,6 +52,12 @@ set(GAME_SOURCES
     src/profile.cpp
     src/renderer.cpp
     src/terrain.cpp
+    src/regions.cpp
+    src/regions_detail.cpp
+    src/world_assets.cpp
+    src/world_streaming.cpp
+    src/civilian_traffic.cpp
+    src/async_streaming.cpp
     src/touch.cpp
     src/streets.cpp
     src/vehicles.cpp

@@ -1,0 +1,21 @@
+{
+  "sectorSize": 1500.0,
+  "gridRange": [
+    -12,
+    11
+  ],
+  "regions": {
+    "berdyansk": {
+      "chunks": 576,
+      "props": 2750
+    },
+    "kharkiv": {
+      "chunks": 576,
+      "props": 3955
+    },
+    "donetsk": {
+      "chunks": 576,
+      "props": 3935
+    }
+  }
+}

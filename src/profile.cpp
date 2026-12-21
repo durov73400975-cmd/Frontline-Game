@@ -57,7 +57,7 @@ PlayerProfile LoadProfile(const std::string& path) {
         p.bestWave = j.value("bestWave", p.bestWave);
         p.savedCredits = j.value("savedCredits", p.savedCredits);
         p.matchesPlayed = j.value("matchesPlayed", p.matchesPlayed);
-        p.gearPreset = std::clamp(j.value("gearPreset", p.gearPreset), 0, 3);
+        p.gearPreset = std::clamp(j.value("gearPreset", p.gearPreset), 0, 5);
         if (j.contains("matchHistory") && j["matchHistory"].is_array()) {
             p.matchHistory = j["matchHistory"].get<std::vector<std::string>>();
         }

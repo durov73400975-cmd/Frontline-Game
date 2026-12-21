@@ -256,7 +256,7 @@ MenuAction MenuScreen::DrawMapsPage(const lf::world::Terrain& terrain) {
     DrawRectangle(px, py, panelW, panelH, kPanelBg);
     DrawRectangleLines(px, py, panelW, panelH, kGoldDim);
 
-    lf::ui::DrawTextU("SELECT THEATER OF OPERATIONS", px + 26, py + 20, 24, kGold);
+    lf::ui::DrawTextU("ОБЕРІТЬ РЕГІОН УКРАЇНИ", px + 26, py + 20, 24, kGold);
     if (DrawButton({static_cast<float>(px + panelW - 140), static_cast<float>(py + 16), 114, 34}, lf::core::Tr(activeCfg_ ? activeCfg_->language : 0, lf::core::Txt::Back), kBtnBase, kBtnHover, 16)) {
         page_ = MenuPage::Main;
     }
@@ -266,6 +266,19 @@ MenuAction MenuScreen::DrawMapsPage(const lf::world::Terrain& terrain) {
     int cardW = (panelW - 52 - gap * 2) / 3;
     int cardH = panelH - 96;
 
+    static Texture2D sPreviewTex[3]{};
+    static bool sPreviewLoaded = false;
+    if (!sPreviewLoaded && IsWindowReady()) {
+        const char* pPaths[3] = {
+            "assets/textures/maps/berdyansk.png",
+            "assets/textures/maps/kharkiv.png",
+            "assets/textures/maps/donetsk.png"
+        };
+        for (int p = 0; p < 3; ++p) {
+            if (FileExists(pPaths[p])) sPreviewTex[p] = LoadTexture(pPaths[p]);
+        }
+        sPreviewLoaded = true;
+    }
     for (int i = 0; i < 3 && i < static_cast<int>(maps.size()); ++i) {
         const auto& m = maps[i];
         int cx = px + 26 + i * (cardW + gap);
@@ -275,30 +288,29 @@ MenuAction MenuScreen::DrawMapsPage(const lf::world::Terrain& terrain) {
         DrawRectangle(cx, cy, cardW, cardH, active ? Color{28, 38, 36, 245} : kCardBg);
         DrawRectangleLines(cx, cy, cardW, cardH, active ? kGold : Color{90, 108, 110, 170});
 
-        // Stylized tactical map header graphic
-        Color skyTone = (i == 0) ? Color{68, 76, 82, 255} : (i == 1 ? Color{54, 86, 108, 255} : Color{78, 74, 68, 255});
-        DrawRectangle(cx + 12, cy + 12, cardW - 24, 128, skyTone);
-        // Silhouette skyline
-        DrawRectangle(cx + 26, cy + 84, 36, 56, Color{34, 38, 40, 255});
-        DrawRectangle(cx + 68, cy + 62, 42, 78, Color{28, 32, 34, 255});
-        DrawRectangle(cx + 118, cy + 92, 54, 48, Color{42, 42, 40, 255});
-        DrawRectangle(cx + cardW - 68, cy + 44, 12, 96, Color{36, 34, 34, 255}); // smokestack
-        DrawRectangle(cx + cardW - 68, cy + 48, 12, 6, Color{188, 56, 48, 255});
-        if (i == 1) DrawRectangle(cx + 12, cy + 122, cardW - 24, 18, Color{36, 98, 138, 255}); // Azov Sea
-        if (i == 0) DrawRectangle(cx + cardW / 2 - 12, cy + 12, 24, 128, Color{46, 94, 118, 200}); // Bakhmutka River
+        if (sPreviewTex[i].id > 0) {
+            DrawTexturePro(sPreviewTex[i],
+                           {0.0f, 0.0f, static_cast<float>(sPreviewTex[i].width), static_cast<float>(sPreviewTex[i].height)},
+                           {static_cast<float>(cx + 12), static_cast<float>(cy + 12), static_cast<float>(cardW - 24), 148.0f},
+                           {0.0f, 0.0f}, 0.0f, WHITE);
+            DrawRectangleLines(cx + 12, cy + 12, cardW - 24, 148, Color{90, 108, 110, 180});
+        } else {
+            Color skyTone = (i == 0) ? Color{54, 96, 128, 255} : (i == 1 ? Color{68, 82, 88, 255} : Color{82, 74, 68, 255});
+            DrawRectangle(cx + 12, cy + 12, cardW - 24, 148, skyTone);
+        }
 
-        lf::ui::DrawTextU(m.displayName, cx + 16, cy + 152, 24, active ? kGold : RAYWHITE);
-        lf::ui::DrawTextU(m.region, cx + 16, cy + 180, 14, kCyan);
-        lf::ui::DrawTextU(TextFormat("Scale: %s", m.sizeLabel), cx + 16, cy + 206, 15, RAYWHITE);
-        lf::ui::DrawTextU("Landmarks:", cx + 16, cy + 234, 13, kMuted);
-        lf::ui::DrawTextU(m.landmarks, cx + 16, cy + 252, 13, RAYWHITE);
+        lf::ui::DrawTextU(m.displayName, cx + 16, cy + 172, 24, active ? kGold : RAYWHITE);
+        lf::ui::DrawTextU(m.region, cx + 16, cy + 200, 14, kCyan);
+        lf::ui::DrawTextU(TextFormat("Масштаб: %s", m.sizeLabel), cx + 16, cy + 226, 15, RAYWHITE);
+        lf::ui::DrawTextU("Населені пункти:", cx + 16, cy + 254, 13, kMuted);
+        lf::ui::DrawTextU(m.landmarks, cx + 16, cy + 272, 12, RAYWHITE);
 
-        lf::ui::DrawTextU(TextFormat("Buildings: %dK detail", m.buildingDetailBudget / 1000), cx + 16, cy + 292, 13, kGreenOk);
-        lf::ui::DrawTextU(TextFormat("Vehicles:  %dK detail", m.vehicleDetailBudget / 1000), cx + 16, cy + 312, 13, kGreenOk);
-        lf::ui::DrawTextU(TextFormat("World:     %dK detail", m.worldDetailBudget / 1000), cx + 16, cy + 332, 13, kGreenOk);
+        lf::ui::DrawTextU(TextFormat("Будівлі: %dK деталей", m.buildingDetailBudget / 1000), cx + 16, cy + 312, 13, kGreenOk);
+        lf::ui::DrawTextU(TextFormat("Транспорт: %dK деталей", m.vehicleDetailBudget / 1000), cx + 16, cy + 332, 13, kGreenOk);
+        lf::ui::DrawTextU(TextFormat("Світ: %dK деталей", m.worldDetailBudget / 1000), cx + 16, cy + 352, 13, kGreenOk);
 
         Rectangle btn{static_cast<float>(cx + 16), static_cast<float>(cy + cardH - 52), static_cast<float>(cardW - 32), 38};
-        if (DrawButton(btn, active ? "SELECTED" : "SELECT MAP",
+        if (DrawButton(btn, active ? "ОБРАНО" : "ОБРАТИ КАРТУ",
                        active ? kBtnAccent : kBtnBase, kBtnAccHover, 16, active ? kGold : Color{120, 140, 142, 180})) {
             pendingMapId_ = m.id;
             page_ = MenuPage::Main;

@@ -112,6 +112,8 @@ void BotSystem::SpawnTeamBot(int id, Team team, const lf::world::Terrain& terrai
     Bot b;
     b.id = id;
     b.team = team;
+    b.gearPreset = std::abs(index) % 4;
+    b.weaponCategory = (b.gearPreset == 1) ? 3 : ((b.gearPreset == 3) ? 4 : ((std::abs(index) % 5 == 4) ? 1 : 0));
     b.state = (index % 3 == 0) ? BotState::Flank : BotState::Advance;
     float spreadX = (static_cast<float>(index % 6) - 2.5f) * 10.5f + RandRange(-2.5f, 2.5f);
     float rowZ = (team == Team::Ally) ? (46.0f + (index / 6) * 10.0f) : (-54.0f - (index / 6) * 10.0f);
@@ -424,6 +426,7 @@ void BotSystem::Update(float dt, const lf::world::Terrain& terrain, Player& play
             b.pos.x += b.vel.x * dt;
             b.pos.z += b.vel.z * dt;
             b.walkPhase += dt * speed * 2.2f;
+            b.animState = (speed > 4.8f) ? 2 : 1; // Jog or Walk
         } else {
             b.vel = {0.0f, 0.0f, 0.0f};
         }

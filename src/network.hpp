@@ -4,6 +4,7 @@
 #include <deque>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace lf::net {
 
@@ -65,6 +66,10 @@ struct BotSyncPacket {
     uint8_t state = 0;
     uint8_t hp = 100;
     uint8_t alive = 1;
+    uint8_t gearPreset = 0;
+    uint8_t animState = 0;
+    uint8_t animPhase = 0;
+    uint8_t weaponCat = 0;
 };
 
 struct PlayerStatePacket {
@@ -80,6 +85,11 @@ struct PlayerStatePacket {
     uint8_t team = 0;
     uint8_t stance = 0;
     uint8_t hp = 100;
+    uint8_t gearPreset = 0;    // 0..5 loadout kit visible to other players
+    uint8_t animState = 0;     // lf::character::AnimState
+    uint8_t animPhase = 0;     // 0..255 quantized locomotion phase
+    uint8_t weaponCat = 0;     // 0=AR..6=Heavy
+    uint8_t flags = 0;         // bit0=aiming, bit1=sprinting, bit2=reloading, bit3=interacting, bit4=inVehicle, bit5=dead
 };
 
 struct RemoteSnapshot {
@@ -111,6 +121,8 @@ public:
     void Update(float dt, const PlayerStatePacket& localState);
     void PushRemoteSnapshot(const PlayerStatePacket& state, double nowSec);
     bool SampleInterpolatedPlayer(uint32_t playerId, double renderTimeSec, PlayerStatePacket& out) const;
+    std::vector<uint32_t> GetRemotePlayerIds() const;
+    double GetSimTime() const { return simTime_; }
     void QueueBotSnapshot(const BotSyncPacket& pkt);
 
     const NetStatus& GetStatus() const { return status_; }

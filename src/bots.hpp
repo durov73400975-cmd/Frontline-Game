@@ -55,6 +55,9 @@ struct Bot {
     int kills = 0;
     int deaths = 0;
     int targetBotId = -1;
+    int gearPreset = 0;         // 0=Rifleman, 1=Recon/NVG, 2=Medic, 3=Heavy Breacher
+    int weaponCategory = 0;     // 0=AR, 1=SMG, 2=SG, 3=Sniper, 4=LMG
+    uint8_t animState = 0;      // lf::character::AnimState
 };
 
 struct BotBullet {

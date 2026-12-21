@@ -112,6 +112,18 @@ bool NetworkClient::SampleInterpolatedPlayer(uint32_t playerId, double renderTim
             out.z = a.state.z + (b.state.z - a.state.z) * t;
             out.yaw = a.state.yaw + (b.state.yaw - a.state.yaw) * t;
             out.pitch = a.state.pitch + (b.state.pitch - a.state.pitch) * t;
+            out.vx = a.state.vx + (b.state.vx - a.state.vx) * t;
+            out.vz = a.state.vz + (b.state.vz - a.state.vz) * t;
+            // Shortest-path circular phase interpolation for smooth remote walk cycles
+            int dp = static_cast<int>(b.state.animPhase) - static_cast<int>(a.state.animPhase);
+            if (dp > 128) dp -= 256;
+            else if (dp < -128) dp += 256;
+            int interpPhase = static_cast<int>(std::round(a.state.animPhase + dp * t)) & 0xFF;
+            out.animPhase = static_cast<uint8_t>(interpPhase);
+            out.gearPreset = b.state.gearPreset;
+            out.animState = b.state.animState;
+            out.weaponCat = b.state.weaponCat;
+            out.flags = b.state.flags;
             return true;
         }
     }
@@ -138,6 +150,16 @@ const char* NetworkClient::GetModeLabel() const {
         case NetMode::Client:  return status_.lowLatencyMode ? "CLIENT 60Hz (READY)" : "CLIENT 30Hz";
     }
     return "OFFLINE";
+}
+
+
+std::vector<uint32_t> NetworkClient::GetRemotePlayerIds() const {
+    std::vector<uint32_t> ids;
+    ids.reserve(remoteHistory_.size());
+    for (const auto& kv : remoteHistory_) {
+        ids.push_back(kv.first);
+    }
+    return ids;
 }
 
 } // namespace lf::net
