@@ -1,0 +1,168 @@
+name: Build Android APK (arm64-v8a)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+
+      - name: Inject android_native_app_glue into CMakeLists.txt (exports ANativeActivity_onCreate)
+        run: |
+          python3 - << 'PY'
+          with open("CMakeLists.txt", "r", encoding="utf-8") as f:
+              s = f.read()
+          if "android_native_app_glue.c" not in s:
+              patch = (
+                  'if(ANDROID)\n'
+                  '    set(NDK_GLUE_DIR "${ANDROID_NDK}/sources/android/native_app_glue")\n'
+                  '    add_library(${PROJECT_NAME} SHARED ${GAME_SOURCES} "${NDK_GLUE_DIR}/android_native_app_glue.c")\n'
+                  '    target_include_directories(${PROJECT_NAME} PRIVATE "${NDK_GLUE_DIR}")\n'
+                  '    target_link_options(${PROJECT_NAME} PRIVATE -Wl,-u,ANativeActivity_onCreate -Wl,--export-dynamic)\n'
+              )
+              s = s.replace(
+                  'if(ANDROID)\n    add_library(${PROJECT_NAME} SHARED ${GAME_SOURCES})\n',
+                  patch,
+                  1
+              )
+              with open("CMakeLists.txt", "w", encoding="utf-8") as f:
+                  f.write(s)
+              print("Patched CMakeLists.txt with android_native_app_glue.c + ANativeActivity_onCreate export!")
+          PY
+
+      - name: Ensure AndroidManifest.xml with extractNativeLibs=true
+        run: |
+          mkdir -p android/res/values
+          cat > android/res/values/strings.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Linia Fronta</string>
+          </resources>
+          EOF
+          cat > android/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.liniafronta.game"
+              android:versionCode="3"
+              android:versionName="1.2">
+
+              <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+              <application
+                  android:allowBackup="true"
+                  android:hasCode="false"
+                  android:extractNativeLibs="true"
+                  android:label="@string/app_name">
+
+                  <activity
+                      android:name="android.app.NativeActivity"
+                      android:label="@string/app_name"
+                      android:configChanges="orientation|keyboardHidden|screenSize"
+                      android:screenOrientation="sensorLandscape"
+                      android:exported="true"
+                      android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+
+                      <meta-data
+                          android:name="android.app.lib_name"
+                          android:value="main" />
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+      - name: Configure CMake for Android (static C++ STL + NativeActivity export)
+        run: |
+          cmake -B build-android \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.setup-ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DANDROID_STL=c++_static \
+            -DPLATFORM=Android \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-fvisibility=default" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-u,ANativeActivity_onCreate -Wl,--export-dynamic"
+
+      - name: Build Android native library (libmain.so) & verify export
+        run: |
+          cmake --build build-android --parallel
+          NM_BIN="${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          echo "=== Verifying ANativeActivity_onCreate export ==="
+          "$NM_BIN" -D build-android/libmain.so | grep -i ANativeActivity
+          "$NM_BIN" -D build-android/libmain.so | grep -q " T ANativeActivity_onCreate"
+          echo "OK: ANativeActivity_onCreate is properly exported!"
+
+      - name: Package & sign APK (uncompressed .so + zipalign + apksigner)
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR="$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)"
+          PLATFORM_JAR="$(ls "$SDK_ROOT/platforms/android-"*/android.jar | sort -V | tail -n 1)"
+
+          mkdir -p apk_stage/lib/arm64-v8a apk_stage/assets
+          cp build-android/libmain.so apk_stage/lib/arm64-v8a/libmain.so
+          if [ -d assets ]; then
+            cp -r assets/. apk_stage/assets/
+          fi
+
+          "$BT_DIR/aapt2" compile --dir android/res -o apk_res.zip
+          "$BT_DIR/aapt2" link \
+            -I "$PLATFORM_JAR" \
+            --manifest android/AndroidManifest.xml \
+            -A apk_stage/assets \
+            -o apk_unsigned.apk \
+            apk_res.zip
+
+          (cd apk_stage && zip -0 -u ../apk_unsigned.apk lib/arm64-v8a/libmain.so)
+          "$BT_DIR/zipalign" -p -f 4 apk_unsigned.apk apk_aligned.apk
+
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=LiniaFronta,O=Android,C=UA"
+
+          "$BT_DIR/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --out LiniaFronta-arm64.apk \
+            apk_aligned.apk
+
+          "$BT_DIR/apksigner" verify LiniaFronta-arm64.apk
+          ls -lh LiniaFronta-arm64.apk
+
+      - name: Upload ready-to-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: linia-fronta-android-apk
+          path: LiniaFronta-arm64.apk
